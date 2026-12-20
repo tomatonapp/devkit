@@ -1,13 +1,14 @@
 /**
  * Proceeds a session one action at a time from the command line, kept as
  * an artifact between actions, so that a person can take part among agents.
- * With an agent as every actor, `tomaton-start` proceeds the whole session.
- * Each command is a program of its own, which runs it (`runSessionCommand`):
+ * With an agent as every actor, `npm run tomaton:start` proceeds the whole
+ * session. Each command is a program of its own, which runs it
+ * (`runSessionCommand`):
  *
- *   tomaton-start <json dir> <actor>... [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
- *   tomaton-continue <room id> <actor index> <action as JSON> [--artifacts <dir>]      (session_continue.ts)
- *   tomaton-view <room id> <actor index | audience> [--artifacts <dir>]               (session_view.ts)
- *   tomaton-record <room id> [--artifacts <dir>]                                      (session_record.ts)
+ *   npm run tomaton:start -- <json dir> <actor>... [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
+ *   npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]      (session_continue.ts)
+ *   npm run tomaton:view -- <room id> <actor index | audience> [--artifacts <dir>]               (session_view.ts)
+ *   npm run tomaton:record -- <room id> [--artifacts <dir>]                                      (session_record.ts)
  *
  * Every action runs in a process of its own, from what the artifact keeps,
  * with no time limit: an advance goes on until it ends or reaches
@@ -40,10 +41,10 @@ import {
 import type { SessionInDatabase } from '../session_in_database.ts';
 
 const USAGE = [
-	'usage: tomaton-start <json dir> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
-	'       tomaton-continue <room id> <actor index> <action as JSON> [--artifacts <dir>]',
-	'       tomaton-view <room id> <actor index | audience> [--artifacts <dir>]',
-	'       tomaton-record <room id> [--artifacts <dir>]',
+	'usage: npm run tomaton:start -- <json dir> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
+	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
+	'       npm run tomaton:view -- <room id> <actor index | audience> [--artifacts <dir>]',
+	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
 ].join('\n');
 
 /** The commands, each run by a program of its own. */
@@ -51,7 +52,7 @@ export type SessionCommand = 'start' | 'continue' | 'view' | 'record';
 
 /** The word of an actor who is a person. */
 const PERSON_WORD = 'person';
-/** The word `tomaton-view` is given for someone not taking part, in place of an actor index. */
+/** The word `tomaton:view` is given for someone not taking part, in place of an actor index. */
 const AUDIENCE_WORD = 'audience';
 
 const SEED_OPTION = '--seed';
@@ -111,7 +112,7 @@ const requireArtifactDirectory = (optionValues: ReadonlyMap<string, string | und
 	return written === undefined || written === '' || written.startsWith('--') ? misused(`${ARTIFACTS_OPTION} needs the name of a directory`) : Effect.succeed(written);
 };
 
-/** The actor one word of `tomaton-start` stands for: a person, for `person`, or the agent the word is the id of. Fails on an id that is not a plain file name. */
+/** The actor one word of `tomaton:start` stands for: a person, for `person`, or the agent the word is the id of. Fails on an id that is not a plain file name. */
 const readActorWord = (word: string) => {
 	if (word === PERSON_WORD) {
 		return Effect.succeed<GivenActor>({ type: 'person' });
@@ -121,7 +122,7 @@ const readActorWord = (word: string) => {
 		: misused(`"${word}" is not the id of an agent: an id is the name of its file in ${AGENT_DIRECTORY}, with no path and without .json`);
 };
 
-/** What `tomaton-start` was asked; `rootSeeds` is `undefined` for root seeds drawn at random. */
+/** What `tomaton:start` was asked; `rootSeeds` is `undefined` for root seeds drawn at random. */
 interface StartAsked {
 	readonly jsonDirectory: string;
 	readonly actors: ReadonlyArray<GivenActor>;
@@ -143,7 +144,7 @@ const readStartWords = Effect.fn(function* (words: ReadonlyArray<string>) {
 /** The room id typed, as it was typed. Fails, as the command not being understood, when it is not a room id given in full. */
 const requireRoomIdWord = (written: string) => (isRoomId(written) ? Effect.succeed(written) : misused(messageOfFailure(new NotARoomId({ written }))));
 
-/** What `tomaton-continue` was asked. */
+/** What `tomaton:continue` was asked. */
 interface ContinueAsked {
 	readonly artifactDirectory: string;
 	readonly roomId: string;
@@ -175,14 +176,14 @@ const readContinueWords = Effect.fn(function* (words: ReadonlyArray<string>) {
 	return asked;
 });
 
-/** What `tomaton-view` was asked; `actorIndex` is `AUDIENCE` for someone not taking part. */
+/** What `tomaton:view` was asked; `actorIndex` is `AUDIENCE` for someone not taking part. */
 interface ViewAsked {
 	readonly artifactDirectory: string;
 	readonly roomId: string;
 	readonly actorIndex: number;
 }
 
-/** The actor index typed for `tomaton-view`: a whole number, or `AUDIENCE` for `audience`. */
+/** The actor index typed for `tomaton:view`: a whole number, or `AUDIENCE` for `audience`. */
 const readViewedActor = (written: string | undefined) =>
 	written === AUDIENCE_WORD ? Effect.succeed(AUDIENCE) : requireWholeNumber({ what: `the actor index (or ${AUDIENCE_WORD})`, written, atLeast: 0 });
 
@@ -199,7 +200,7 @@ const readViewWords = Effect.fn(function* (words: ReadonlyArray<string>) {
 	return asked;
 });
 
-/** What `tomaton-record` was asked. */
+/** What `tomaton:record` was asked. */
 interface RecordAsked {
 	readonly artifactDirectory: string;
 	readonly roomId: string;
@@ -251,11 +252,11 @@ const reportThen = ({ sceneReports, session, names }: { readonly sceneReports: R
 		}
 	});
 
-/** The first line `tomaton-start` prints: the app, the actors, the room and where its artifact is kept. It says whether the root seeds were given or drawn at random, and never the seeds themselves, which a person taking part must not see. */
+/** The first line `tomaton:start` prints: the app, the actors, the room and where its artifact is kept. It says whether the root seeds were given or drawn at random, and never the seeds themselves, which a person taking part must not see. */
 const headlineOf = ({ names, rootSeeds, artifact }: { readonly names: ReadonlyArray<string>; readonly rootSeeds: ReadonlyArray<number> | undefined; readonly artifact: Artifact }): string =>
 	`${artifact.appId}: ${names.join(', ')}, ${rootSeeds === undefined ? 'root seeds drawn at random' : 'root seeds given'}, room ${artifact.roomId}, kept in ${artifact.directory}`;
 
-/** Does what `tomaton-start` was asked: starts the session as a new artifact, proceeds it as far as its agents take it, and says where it stands. */
+/** Does what `tomaton:start` was asked: starts the session as a new artifact, proceeds it as far as its agents take it, and says where it stands. */
 const startAndReport = Effect.fn(function* ({ jsonDirectory, actors, rootSeeds, artifactDirectory }: StartAsked) {
 	const { artifact, session, sceneReports } = yield* startArtifact({ jsonDirectory, actors, rootSeeds, artifactDirectory });
 	const names = actorNamesOf(actors);
@@ -266,7 +267,7 @@ const startAndReport = Effect.fn(function* ({ jsonDirectory, actors, rootSeeds, 
 /** The names of the actors of a room's artifact, as the command line gives them; none when it does not say who takes part. */
 const namesOfArtifact = (artifact: Artifact) => readArtifactStart(artifact).pipe(Effect.map((start) => (start === undefined ? [] : actorNamesOf(start.actors))));
 
-/** Does what `tomaton-continue` was asked: submits the action in the session of the room's artifact, for the scene the session is at, proceeds it, and says where it stands. */
+/** Does what `tomaton:continue` was asked: submits the action in the session of the room's artifact, for the scene the session is at, proceeds it, and says where it stands. */
 const continueAndReport = Effect.fn(function* ({ artifactDirectory, roomId, actorIndex, action }: ContinueAsked) {
 	const artifact = yield* requireArtifact({ artifactDirectory, roomId });
 	const session = yield* openArtifactSession({ artifact });
@@ -274,13 +275,13 @@ const continueAndReport = Effect.fn(function* ({ artifactDirectory, roomId, acto
 	yield* reportThen({ sceneReports, session, names: yield* namesOfArtifact(artifact) });
 });
 
-/** Does what `tomaton-view` was asked: prints, as JSON, what the actor is shown and may do now. */
+/** Does what `tomaton:view` was asked: prints, as JSON, what the actor is shown and may do now. */
 const printLiveSession = Effect.fn(function* ({ artifactDirectory, roomId, actorIndex }: ViewAsked) {
 	const session = yield* openArtifactSession({ artifact: yield* requireArtifact({ artifactDirectory, roomId }) });
 	yield* Console.log(JSON.stringify(yield* session.service.readLiveSession(actorIndex), null, '\t'));
 });
 
-/** Does what `tomaton-record` was asked: prints the room's record so far as JSON Lines, with the `secret` line last once the session is over. */
+/** Does what `tomaton:record` was asked: prints the room's record so far as JSON Lines, with the `secret` line last once the session is over. */
 const printRecord = Effect.fn(function* ({ artifactDirectory, roomId }: RecordAsked) {
 	const session = yield* openArtifactSession({ artifact: yield* requireArtifact({ artifactDirectory, roomId }) });
 	const record = yield* session.service.readRecord();

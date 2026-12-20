@@ -1,6 +1,6 @@
 /**
  * The command line that keeps a room's session as an artifact: the programs
- * `tomaton-start`, `tomaton-continue`, `tomaton-view` and `tomaton-record`.
+ * `tomaton:start`, `tomaton:continue`, `tomaton:view` and `tomaton:record`.
  *
  * It ends the process with an exit code, so it is tested as it is used: run
  * as a program, on files written for the test. Each action is sent by a
@@ -22,10 +22,10 @@ import { openArtifactSession } from '../../artifacts/artifacts.ts';
 import type { SessionCommand } from '../session_cli.ts';
 
 const USAGE = [
-	'usage: tomaton-start <json dir> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
-	'       tomaton-continue <room id> <actor index> <action as JSON> [--artifacts <dir>]',
-	'       tomaton-view <room id> <actor index | audience> [--artifacts <dir>]',
-	'       tomaton-record <room id> [--artifacts <dir>]',
+	'usage: npm run tomaton:start -- <json dir> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
+	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
+	'       npm run tomaton:view -- <room id> <actor index | audience> [--artifacts <dir>]',
+	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
 	'',
 ].join('\n');
 
@@ -107,14 +107,14 @@ let artifactDirectories = 0;
 /** An artifact directory no test has used yet, in the test's folder. It does not exist yet. */
 const newArtifactDirectory = (): string => `artifacts-${++artifactDirectories}`;
 
-/** A room `tomaton-start` opened: the artifact directory it was given, the room id it printed, and the directory of the room's artifact, as it printed it. */
+/** A room `tomaton:start` opened: the artifact directory it was given, the room id it printed, and the directory of the room's artifact, as it printed it. */
 interface StartedRoom {
 	readonly artifactDirectory: string;
 	readonly roomId: string;
 	readonly directory: string;
 }
 
-/** The room the first line `tomaton-start` printed names, opened in `artifactDirectory`. Fails the test when the line names none. */
+/** The room the first line `tomaton:start` printed names, opened in `artifactDirectory`. Fails the test when the line names none. */
 const roomOfHeadline = ({ out, artifactDirectory }: { readonly out: string; readonly artifactDirectory: string }): StartedRoom => {
 	const found = new RegExp(`, room (${ROOM_ID}), kept in (\\S+)$`).exec(out.split('\n')[0] ?? '');
 	expect(found).not.toBeNull();
@@ -130,7 +130,7 @@ const started = ({ seed = 1, artifactDirectory = newArtifactDirectory(), schema 
 	expect(exitCode).toBe(0);
 	return roomOfHeadline({ out, artifactDirectory });
 };
-/** Sends one action of the person in a room: `tomaton-continue` with what is typed after the room id. */
+/** Sends one action of the person in a room: `tomaton:continue` with what is typed after the room id. */
 const continued = ({ room, typed }: { readonly room: StartedRoom; readonly typed: ReadonlyArray<string> }) => run('continue', room.roomId, ...typed, '--artifacts', room.artifactDirectory);
 const fileIn = ({ room, file }: { readonly room: StartedRoom; readonly file: string }): string => readFileSync(join(folder, room.directory, file), 'utf8');
 
@@ -141,10 +141,10 @@ const LAST_TAKE: TomatonAction = take(2);
 const FIRST_TAKE_TYPED = JSON.stringify(FIRST_TAKE);
 const LAST_TAKE_TYPED = JSON.stringify(LAST_TAKE);
 
-/** `tomaton-record` for a room: its record so far, as JSON Lines. */
+/** `tomaton:record` for a room: its record so far, as JSON Lines. */
 const recorded = (room: StartedRoom) => run('record', room.roomId, '--artifacts', room.artifactDirectory);
 
-/** A room's record so far, as `tomaton-record` prints it. */
+/** A room's record so far, as `tomaton:record` prints it. */
 const recordTextOf = (room: StartedRoom): string => recorded(room).out;
 
 /** The lines of a room's record so far. */
@@ -181,7 +181,7 @@ const proceededStraightThrough = ({ seed, actions }: { readonly seed: number; re
 		}).pipe(Effect.orDie),
 	);
 
-describe('tomaton-start', () => {
+describe('tomaton:start', () => {
 	it('starts the session, has the agents send until it waits for the person, says so with the root seeds given, the room id and the directory it is kept in, and exits with 0', () => {
 		const artifactDirectory = newArtifactDirectory();
 		const { exitCode, out } = run('start', SCHEMA, TAKES, 'person', '--seed', typedRootSeeds({ seed: 1, actorCount: 2 }), '--artifacts', artifactDirectory);
@@ -274,7 +274,7 @@ describe('tomaton-start', () => {
 	});
 
 	it('gives the same session again for the same root seeds, and another for others', () => {
-		/** What `tomaton-start` prints for a session of four agents after its first line, which names the room: every action the tomaton applied, and how the session ended. */
+		/** What `tomaton:start` prints for a session of four agents after its first line, which names the room: every action the tomaton applied, and how the session ended. */
 		const proceededWith = (seed: number) =>
 			run('start', SCHEMA, ...Array.from({ length: 4 }, () => TAKES), '--seed', typedRootSeeds({ seed, actorCount: 4 }), '--artifacts', newArtifactDirectory()).out.split('\n').slice(1).join('\n');
 		const [first, again, other] = [proceededWith(7), proceededWith(7), proceededWith(8)];
@@ -383,13 +383,13 @@ describe('tomaton-start', () => {
 	});
 });
 
-/** What `tomaton-start` says when what is typed after `--seed` is not root seeds. */
+/** What `tomaton:start` says when what is typed after `--seed` is not root seeds. */
 const ROOT_SEEDS_NEEDED = '--seed needs root seeds: whole numbers from 0 to 4294967295, separated by commas, four for each seed of the session';
 
 /** Room ids that are not room ids, each refused before it is joined to a path: a number, a path, a room id inside a path, in capitals, cut short. */
 const NOT_ROOM_IDS = ['1', '..', `../${NO_ROOM_ID}`, `${APP_ID}/${NO_ROOM_ID}`, NO_ROOM_ID.toUpperCase(), NO_ROOM_ID.slice(0, 8)];
 
-describe('tomaton-continue', () => {
+describe('tomaton:continue', () => {
 	it("submits the person's action, proceeds the session with its agents, says what the tomaton applied and where the session stands, and exits with 0", () => {
 		const { exitCode, out } = continued({ room: started(), typed: ['0', FIRST_TAKE_TYPED] });
 		expect(exitCode).toBe(0);
@@ -465,8 +465,8 @@ describe('tomaton-continue', () => {
 	});
 });
 
-describe('tomaton-view', () => {
-	/** `tomaton-view` for a room, with what is typed after the room id. */
+describe('tomaton:view', () => {
+	/** `tomaton:view` for a room, with what is typed after the room id. */
 	const viewed = ({ room, typed }: { readonly room: StartedRoom; readonly typed: ReadonlyArray<string> }) => run('view', room.roomId, ...typed, '--artifacts', room.artifactDirectory);
 
 	it('prints, as JSON, what the person is shown and may do now, with the session from its start, and exits with 0', () => {
@@ -526,7 +526,7 @@ describe('tomaton-view', () => {
 	});
 });
 
-describe('tomaton-record', () => {
+describe('tomaton:record', () => {
 	it('prints the record so far as JSON Lines, writes nothing, and exits with 0', () => {
 		const room = started({ seed: 2 });
 		const first = recorded(room);

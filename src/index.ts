@@ -57,10 +57,10 @@
  *   ../vite.config.ts                      the Vite config of the pages, which serves them from their sources and builds them into dist/built_pages/
  *   pages_server.ts                        the first port: Vite over the pages, from their sources or built, which passes /api/ on
  *   start_devkit.ts                        the server, then Vite in front, with its ports and time limits when none are given
- *   cli/devkit.ts                          `tomaton-devkit`: the command that starts it
- *   cli/run_app.ts                         `tomaton-app-run`: an app built into its dist/, the devkit started for it, and the app built again after each change
+ *   cli/devkit.ts                          `npm run devkit`: the command that starts it
+ *   cli/run_app.ts                         `npm run tomaton-apps:run`: an app built into its dist/, the devkit started for it, and the app built again after each change
  *   cli/session_cli.ts                     the commands that proceed a session kept as an artifact, one action at a time
- *   cli/session_start.ts                   `tomaton-start`, and `tomaton-continue`, `tomaton-view` and `tomaton-record` beside it: each command a program
+ *   cli/session_start.ts                   `npm run tomaton:start`, and `tomaton:continue`, `tomaton:view` and `tomaton:record` beside it: each command a program
  */
 export { DEFAULT_ARTIFACT_DIRECTORY } from './artifacts/artifacts.ts';
 export type { TimeLimits } from './session_in_database.ts';

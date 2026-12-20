@@ -124,7 +124,7 @@ describe('the devkit', () => {
 		expect(importsOf(readFileSync(join(SOURCE_FOLDER, '..', reader), 'utf8')).map(({ specifier }) => specifier)).toEqual(['mdast', 'remark-gfm', 'remark-parse', 'unified', 'mdast']);
 	});
 
-	it('has @tomatonapp/tomaton for its tests alone', () => {
+	it('has @tomatonapp/tomaton among its devDependencies alone, since its source imports nothing of it', () => {
 		expect(Object.keys(packageJson.dependencies)).not.toContain('@tomatonapp/tomaton');
 		expect(Object.keys(packageJson.devDependencies)).toContain('@tomatonapp/tomaton');
 	});
@@ -146,22 +146,37 @@ describe('the package', () => {
 		}
 	});
 
-	it('names its programs by their built files, each of whose sources Node runs as a program', () => {
-		expect(packageJson.bin).toEqual({
-			'tomaton-devkit': './dist/cli/devkit.js',
-			'tomaton-app-run': './dist/cli/run_app.js',
-			'tomaton-start': './dist/cli/session_start.js',
-			'tomaton-continue': './dist/cli/session_continue.js',
-			'tomaton-view': './dist/cli/session_view.js',
-			'tomaton-record': './dist/cli/session_record.js',
+	it('is cloned, not installed: it names no programs and no files of a package', () => {
+		expect(packageJson).not.toHaveProperty('bin');
+		expect(packageJson).not.toHaveProperty('files');
+	});
+
+	it("has the commands of the repository the packages are developed in, under the same names: its own run their sources, and the others the programs of tomaton and tomaton-app", () => {
+		const ownCommands = {
+			devkit: 'node src/cli/devkit.ts',
+			'tomaton-apps:run': 'node src/cli/run_app.ts',
+			'tomaton:start': 'node src/cli/session_start.ts',
+			'tomaton:continue': 'node src/cli/session_continue.ts',
+			'tomaton:view': 'node src/cli/session_view.ts',
+			'tomaton:record': 'node src/cli/session_record.ts',
+		};
+		expect(packageJson.scripts).toMatchObject({
+			...ownCommands,
+			'tomaton-apps:build': 'tomaton-app-build',
+			'tomaton-apps:typecheck': 'tomaton-app-typecheck',
+			'tomaton-apps:test': 'vitest run --config vitest.apps.config.ts',
+			'tomaton:validate': 'tomaton-validate',
+			'tomaton-app:validate': 'tomaton-app-validate',
+			'tomaton-app:types': 'tomaton-app-types',
 		});
-		const programSources = Object.values(packageJson.bin).map((built) => {
-			const source = built
-				.replace('./dist/', '../')
-				.replace(/\.js$/u, '.ts');
-			return fileURLToPath(new URL(source, import.meta.url));
-		});
-		expect(programSources.map((file) => readFileSync(file, 'utf8').split('\n')[0])).toEqual(programSources.map(() => '#!/usr/bin/env node'));
+		const sources = Object.values(ownCommands).map((command) => join(SOURCE_FOLDER, '..', command.replace('node ', '')));
+		expect(sources.filter((file) => !existsSync(file))).toEqual([]);
+	});
+
+	it("carries the libraries an app's frontend and tests import, React no longer a peer", () => {
+		const carried = { ...packageJson.dependencies, ...packageJson.devDependencies };
+		expect(Object.keys(carried)).toEqual(expect.arrayContaining(['react', 'react-dom', 'motion', 'three', '@types/three', 'phaser', 'vitest']));
+		expect(packageJson).not.toHaveProperty('peerDependencies');
 	});
 
 	it('reads each package it imports from its sources where that package is linked, not from what its build wrote, and from its build where it is installed', () => {

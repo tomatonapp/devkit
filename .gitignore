@@ -2,5 +2,8 @@ node_modules/
 dist/
 # The rooms the devkit keeps, in the folder it runs in.
 /artifacts/
+# The apps made in a clone, and the examples cloned beside them: none is the devkit's.
+/tomaton-apps/
+/example-apps/
 # No lock file is kept: it would pin the other packages to one commit of their repositories.
 package-lock.json

@@ -1,15 +1,14 @@
-#!/usr/bin/env node
 /**
  * Runs an app on this computer, with people among its agents through the
  * app's own UX: it writes the app into its `dist/` (`buildApp` of
  * `@tomatonapp/tomaton-app/build`), starts the devkit for it, and writes it again
  * after each change to its folder, so that a reload shows an edit.
  *
- *   tomaton-app-run <app name or folder> [--port <n>] [--sandbox-port <n>] [--artifacts <dir>] [--agent-seconds <n>] [--scene-seconds <n>]
+ *   npm run tomaton-apps:run -- <app name or folder> [--port <n>] [--sandbox-port <n>] [--artifacts <dir>] [--agent-seconds <n>] [--scene-seconds <n>]
  *
- * The app is given by its folder, or by its name under `tomaton-apps/` of the
- * folder it runs in (`requireAppFolder`), and the name of its folder is its
- * app id. Only an app whose folder has its `manifest.json` is run: the devkit
+ * The app is given by its folder, or by its name under `tomaton-apps/` or
+ * `example-apps/` of the folder it runs in (`requireAppFolder`), and the name
+ * of its folder is its app id. Only an app whose folder has its `manifest.json` is run: the devkit
  * serves what the site will serve, a checked app. The sandbox's port is the one after `--port`
  * unless `--sandbox-port` names another; the other options are those of
  * `devkit.ts`. Exits with 1 when the app cannot be found or built or the
@@ -17,14 +16,14 @@
  */
 import { existsSync, watch } from 'node:fs';
 import { basename, join, resolve, sep } from 'node:path';
-import { APPS_FOLDER, messageOfAppFolderFailure, requireAppFolder, shownPath } from '@tomatonapp/tomaton-app/app-folder';
+import { APPS_FOLDERS, messageOfAppFolderFailure, requireAppFolder, shownPath } from '@tomatonapp/tomaton-app/app-folder';
 import { buildApp, builtAppInWords, messageOfBuildFailure } from '@tomatonapp/tomaton-app/build';
 import { Console, Effect } from 'effect';
 import { DEFAULT_ARTIFACT_DIRECTORY } from '../artifacts/artifacts.ts';
 import type { TimeLimits } from '../session_in_database.ts';
 import { DEFAULT_PORT, DEFAULT_TIME_LIMITS, devkitStartedInWords, startDevkit } from '../start_devkit.ts';
 
-const USAGE = 'usage: tomaton-app-run <app name or folder> [--port <n>] [--sandbox-port <n>] [--artifacts <dir>] [--agent-seconds <n>] [--scene-seconds <n>]';
+const USAGE = 'usage: npm run tomaton-apps:run -- <app name or folder> [--port <n>] [--sandbox-port <n>] [--artifacts <dir>] [--agent-seconds <n>] [--scene-seconds <n>]';
 
 /** How long after a change the app is written again, so that one save of several files builds it once, in milliseconds. */
 const REBUILD_DELAY_MILLISECONDS = 400;
@@ -93,7 +92,7 @@ const readArguments = (words: ReadonlyArray<string>) => {
 /** The folder of the app `givenApp`, read; ends the command when there is no such app. */
 const readAppFolder = (givenApp: string): string =>
 	Effect.runSync(
-		requireAppFolder({ given: givenApp, startedIn, appsFolder: APPS_FOLDER }).pipe(
+		requireAppFolder({ given: givenApp, startedIn, appsFolders: APPS_FOLDERS }).pipe(
 			Effect.catch((failure) => Effect.sync(() => exitWithMessage({ message: messageOfAppFolderFailure(failure), code: 1 }))),
 		),
 	);
@@ -102,7 +101,7 @@ const readAppFolder = (givenApp: string): string =>
 const checkHasManifest = ({ appFolder, appId }: { readonly appFolder: string; readonly appId: string }): void => {
 	if (!existsSync(join(appFolder, 'manifest.json'))) {
 		exitWithMessage({
-			message: `${appId} is not an app yet (${shownPath(join(appFolder, 'manifest.json'))} is missing), so the devkit cannot serve it: an app's folder is laid out as tomaton-app/README.md says. A session among its agents can be proceeded from the command line with tomaton-start ${shownPath(join(appFolder, 'schema'))} <agent id>... [--seed <root seeds>]`,
+			message: `${appId} is not an app yet (${shownPath(join(appFolder, 'manifest.json'))} is missing), so the devkit cannot serve it: an app's folder is laid out as tomaton-app/README.md says. A session among its agents can be proceeded from the command line with npm run tomaton:start -- ${shownPath(join(appFolder, 'schema'))} <agent id>... [--seed <root seeds>]`,
 			code: 1,
 		});
 	}

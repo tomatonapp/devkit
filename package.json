@@ -1,7 +1,7 @@
 {
   "name": "@tomatonapp/devkit",
   "version": "0.0.0",
-  "description": "A tomaton app served and run on your own computer, as the site runs it.",
+  "description": "Where a tomaton app is made, and served and run on your own computer, as the site runs it.",
   "license": "MIT",
   "repository": "github:tomatonapp/devkit",
   "private": true,
@@ -23,23 +23,24 @@
       "default": "./dist/pages/room_page/description/description_tree.js"
     }
   },
-  "bin": {
-    "tomaton-devkit": "./dist/cli/devkit.js",
-    "tomaton-app-run": "./dist/cli/run_app.js",
-    "tomaton-start": "./dist/cli/session_start.js",
-    "tomaton-continue": "./dist/cli/session_continue.js",
-    "tomaton-view": "./dist/cli/session_view.js",
-    "tomaton-record": "./dist/cli/session_record.js"
-  },
-  "files": [
-    "dist"
-  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && vite build --logLevel error",
     "prepare": "npm run build",
     "test": "vitest",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.pages.json",
-    "lint": "biome lint"
+    "lint": "biome lint",
+    "tomaton-apps:run": "node src/cli/run_app.ts",
+    "tomaton-apps:build": "tomaton-app-build",
+    "tomaton-apps:typecheck": "tomaton-app-typecheck",
+    "tomaton-apps:test": "vitest run --config vitest.apps.config.ts",
+    "tomaton:validate": "tomaton-validate",
+    "tomaton-app:validate": "tomaton-app-validate",
+    "tomaton-app:types": "tomaton-app-types",
+    "devkit": "node src/cli/devkit.ts",
+    "tomaton:start": "node src/cli/session_start.ts",
+    "tomaton:continue": "node src/cli/session_continue.ts",
+    "tomaton:view": "node src/cli/session_view.ts",
+    "tomaton:record": "node src/cli/session_record.ts"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.22",
@@ -53,9 +54,14 @@
     "@tomatonapp/tomaton-app": "github:tomatonapp/tomaton-app",
     "@types/mdast": "^4.0.4",
     "effect": "^4.1.4",
+    "motion": "^14.14.0",
+    "phaser": "^4.2.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
+    "three": "^0.187.0",
     "unified": "^11.0.5",
     "vite": "^8.3.8"
   },
@@ -66,11 +72,8 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "typescript": "^5.9.3",
     "vitest": "~5.0.3"
-  },
-  "peerDependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
   }
 }

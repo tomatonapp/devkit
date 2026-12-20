@@ -1,8 +1,7 @@
-#!/usr/bin/env node
 /**
  * Starts the devkit on this computer, for an app.
  *
- *   tomaton-devkit <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]
+ *   npm run devkit -- <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]
  *
  * `<app dir>` is an app (its `dist/`), and `<app id>` the
  * app's id, which names the folder of the artifact directory its rooms are
@@ -18,7 +17,7 @@ import { DEFAULT_ARTIFACT_DIRECTORY } from '../artifacts/artifacts.ts';
 import type { TimeLimits } from '../session_in_database.ts';
 import { DEFAULT_PORT, DEFAULT_SANDBOX_PORT, DEFAULT_TIME_LIMITS, devkitStartedInWords, startDevkit } from '../start_devkit.ts';
 
-const USAGE = 'usage: tomaton-devkit <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]';
+const USAGE = 'usage: npm run devkit -- <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]';
 
 // `npm run` moves to the folder of the package.json; paths are meant from where the command was typed.
 const startedIn = process.env.INIT_CWD ?? process.cwd();

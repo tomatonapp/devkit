@@ -36,10 +36,10 @@ The devkit's pages are one program in the browser: React, TanStack Router, and A
 
 ## Vite
 
-- **A devkit that runs from its sources** (linked, as a workspace or by `npm link`): nothing is bundled. Vite's dev server serves the sources from `src/pages/`, its root, and turns each into what a browser runs as it is asked for. The session controller is read from its sources, by the condition `tomatonapp-sources` of its `exports`, which Vite is told when Node reads the session controller so.
+- **A devkit that runs from its sources** (a clone of it, or a copy linked as a workspace or by `npm link`): nothing is bundled. Vite's dev server serves the sources from `src/pages/`, its root, and turns each into what a browser runs as it is asked for. The session controller is read from its sources, by the condition `tomatonapp-sources` of its `exports`, which Vite is told when Node reads the session controller so; in a clone, where it is installed, from its build.
 - What it may read is `pages/`, `shared/`, the session controller's sources, Astryx's packages and its own cache (`fs.allow` of `devkit/vite.config.ts`). Anything else, the server's sources included, is 403.
 - Hot reload is Vite's socket, on the first port.
-- **An installed devkit** holds no sources: `vite build`, which the package's build runs, writes the pages to `dist/built_pages/` with the same config, the session controller's built files bundled in, and Vite serves them as files (`startBuiltPages` of `src/pages_server.ts`), under the same policy, every page whole, with `/api/` passed on the same way. They do not reload.
+- **A devkit that runs from its build** reads no sources: `vite build`, which the package's build runs, writes the pages to `dist/built_pages/` with the same config, the session controller's built files bundled in, and Vite serves them as files (`startBuiltPages` of `src/pages_server.ts`), under the same policy, every page whole, with `/api/` passed on the same way. They do not reload.
 - The tests do not read `vite.config.ts`: `devkit/vitest.config.ts` keeps vitest from it.
 
 ## Tests

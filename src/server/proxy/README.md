@@ -29,7 +29,7 @@ The proxy opens a room, reads a view and sends an action over the artifacts of t
 - **After the room takes an action, each of its sockets is given its own actor's live session**: of each scene report of the session proceeded after it, in order, and then, while the session is not over, of the session as it stands, with no views. A session that is over is sent and the socket closed.
 - **What a socket sends is not read.**
 - **An address that changes a room takes only a request that says it sends JSON**, and what a page sends is read for its shape first.
-- **`tomaton-continue` from the command line tells no open page**: it is not the devkit's server.
+- **`tomaton:continue` from the command line tells no open page**: it is not the devkit's server.
 - Stopping the devkit closes every open socket (1001).
 - A person's icon is the devkit's own (`server/person_icon.ts`); an agent's is the app's `metadata/agent-icons/<n>.png`.
 

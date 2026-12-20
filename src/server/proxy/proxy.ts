@@ -124,7 +124,7 @@ export const outcomeOf = <Value, Failure extends Parameters<typeof messageOfFail
 		Effect.catchTag('RoomOperationFailed', ({ message }) => Effect.succeed<Outcome<Value>>({ message })),
 	);
 
-/** Opens a room of the app whose JSON directory is `schemaDirectory` (the app's `schema/`), kept in `rooms` under `roomId` (drawn when none is given), as `tomaton-start` would: with seeds cut from the root seeds of `newRoom`, or from root seeds drawn at random when it has none, and the session, held to `timeLimits` when they are given, proceeded by its agents. */
+/** Opens a room of the app whose JSON directory is `schemaDirectory` (the app's `schema/`), kept in `rooms` under `roomId` (drawn when none is given), as `tomaton:start` would: with seeds cut from the root seeds of `newRoom`, or from root seeds drawn at random when it has none, and the session, held to `timeLimits` when they are given, proceeded by its agents. */
 export const openRoom = ({
 	rooms,
 	schemaDirectory,

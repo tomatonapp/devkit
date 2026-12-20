@@ -1,8 +1,8 @@
 /**
  * The command that runs an app, run as a program in a folder this test
- * writes, with apps filed under its `tomaton-apps/`: what it refuses, and an
- * app written, served by the devkit on free ports, and written again after a
- * change to its folder.
+ * writes, with apps filed under its `tomaton-apps/` and `example-apps/`: what
+ * it refuses, and an app written, served by the devkit on free ports, and
+ * written again after a change to its folder.
  */
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,11 +14,11 @@ import { validApp } from '@tomatonapp/tomaton-app/test';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const CLI = fileURLToPath(new URL('../run_app.ts', import.meta.url));
-const USAGE = 'usage: tomaton-app-run <app name or folder> [--port <n>] [--sandbox-port <n>] [--artifacts <dir>] [--agent-seconds <n>] [--scene-seconds <n>]';
+const USAGE = 'usage: npm run tomaton-apps:run -- <app name or folder> [--port <n>] [--sandbox-port <n>] [--artifacts <dir>] [--agent-seconds <n>] [--scene-seconds <n>]';
 /** The devkit's Vite takes a few seconds to start. */
 const START_TIMEOUT_MS = 60_000;
 
-/** The folder the command runs in, with the apps under its `tomaton-apps/`, as at the root of a repository of apps. */
+/** The folder the command runs in, with the apps under its `tomaton-apps/` and `example-apps/`, as at the root of a clone of the devkit. */
 const root = mkdtempSync(join(tmpdir(), 'tomaton-devkit-run-app-'));
 afterAll(() => {
 	rmSync(root, { recursive: true, force: true });
@@ -41,6 +41,7 @@ const writeAppFolder = ({ path, hasManifest = true, hasViewer = true }: { readon
 const pickUpFolder = writeAppFolder({ path: 'tomaton-apps/2026/01/pick-up' });
 writeAppFolder({ path: 'tomaton-apps/2026/02/unwritten', hasManifest: false });
 writeAppFolder({ path: 'tomaton-apps/2026/03/unbuilt', hasViewer: false });
+writeAppFolder({ path: 'example-apps/unwritten-example', hasManifest: false });
 
 /** Runs the command in `root` with what was typed after it, to its end: its exit code and what it printed as an error. */
 const run = (...typed: ReadonlyArray<string>) => {
@@ -103,8 +104,12 @@ describe('what it refuses', () => {
 	it('a folder with no manifest.json, saying it is not an app yet and how its tomaton is run from the command line, ending with 1', () => {
 		expect(run('unwritten')).toEqual({
 			exitCode: 1,
-			err: "unwritten is not an app yet (tomaton-apps/2026/02/unwritten/manifest.json is missing), so the devkit cannot serve it: an app's folder is laid out as tomaton-app/README.md says. A session among its agents can be proceeded from the command line with tomaton-start tomaton-apps/2026/02/unwritten/schema <agent id>... [--seed <root seeds>]\n",
+			err: "unwritten is not an app yet (tomaton-apps/2026/02/unwritten/manifest.json is missing), so the devkit cannot serve it: an app's folder is laid out as tomaton-app/README.md says. A session among its agents can be proceeded from the command line with npm run tomaton:start -- tomaton-apps/2026/02/unwritten/schema <agent id>... [--seed <root seeds>]\n",
 		});
+	});
+
+	it('finds an app by its name under example-apps/ too', () => {
+		expect(run('unwritten-example').err).toMatch(/^unwritten-example is not an app yet \(example-apps\/unwritten-example\/manifest\.json is missing\)/u);
 	});
 
 	it('an app that cannot be built, saying why, ending with 1', () => {

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const CLI = fileURLToPath(new URL('../devkit.ts', import.meta.url));
-const USAGE = 'usage: tomaton-devkit <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]';
+const USAGE = 'usage: npm run devkit -- <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]';
 /** An app directory, which the command takes as it is typed. */
 const APP_DIRECTORY = 'dist';
 /** An app id the devkit refuses as it starts, before it listens anywhere. */

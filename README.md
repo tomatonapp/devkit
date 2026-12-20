@@ -1,45 +1,69 @@
 # `@tomatonapp/devkit`: the devkit
 
-A tomaton app served and run on your own computer, the way the site runs it: rooms opened in the browser, a session taken part in among the app's agents through the app's own frontend, and a finished one played back.
-Its command line proceeds a session from the terminal, and installing it brings every package an app is written with.
+Where a tomaton app is made. Cloned, it holds your apps and the examples, the libraries an app is written with, and the commands that check, build and serve one. It serves an app on your own computer the way the site runs it: rooms opened in the browser, a session taken part in among the app's agents through the app's own frontend, and a finished one played back. Its command line proceeds a session from the terminal.
 
 ```sh
-npm install github:tomatonapp/devkit
+git clone https://github.com/tomatonapp/devkit.git
 ```
 
 Changes from outside are not taken. A security problem is reported as [`SECURITY.md`](SECURITY.md) says.
 
-The first sections are for people who make apps: the shortest way to an app in the browser, how to start the devkit, the time limits an app is held to, and the command line. "How the devkit works" is for people who change it. How an app is written is in [`tomaton-app`'s `docs/writing-an-app.md`](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md).
+The first sections are for people who make apps: the shortest way to an app in the browser, what to hand an AI that writes one, how to start the devkit, the time limits an app is held to, and the command line. "How the devkit works" is for people who change it. How an app is written is in [`tomaton-app`'s `docs/writing-an-app.md`](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md).
 
 ## From nothing to an app in the browser
 
-1. In an empty folder of your own, install the devkit. npm fetches it and the packages it stands on (`tomaton`, `tomaton-app`, `session-service`, `session-controller`) from their repositories and builds each, which takes a minute or two:
+1. Clone the devkit and install what it stands on. npm fetches the packages (`tomaton`, `tomaton-app`, `session-service`, `session-controller`) from their repositories and builds each, then builds the devkit, which takes a minute or two:
 
    ```sh
-   npm install github:tomatonapp/devkit
+   git clone https://github.com/tomatonapp/devkit.git
+   cd devkit
+   npm install
    ```
 
-2. Write the app in a folder there, `my-app/`, as [`tomaton-app`'s guide](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md) says, and install in the same folder whatever its frontend imports (`npm install motion`, for example).
-3. Check it, then build it into `my-app/dist/`, which is checked again before it is written, and check what was built:
+2. Clone the examples into `example-apps/`, run one, and open http://localhost:5181/:
 
    ```sh
-   npx tomaton-validate my-app/schema/tomaton.json
-   npx tomaton-app-build ./my-app
-   npx tomaton-app-validate my-app/dist
+   git clone https://github.com/tomatonapp/example-apps.git example-apps
+   npm run tomaton-apps:run -- penguin-floe
    ```
 
-4. Serve it, and open http://localhost:5181/:
+3. Make your own app in `tomaton-apps/<name>/`, as [`tomaton-app`'s guide](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md) says. The folder's name is the app's id, and the name the commands find it by.
+4. Check it, run its tests, build it into `tomaton-apps/<name>/dist/`, which is checked again before it is written, check what was built, and serve it:
 
    ```sh
-   npx tomaton-app-run ./my-app
+   npm run tomaton:validate -- tomaton-apps/<name>/schema/tomaton.json
+   npm run tomaton-apps:typecheck -- <name>
+   npm run tomaton-apps:test -- <name>
+   npm run tomaton-apps:build -- <name>
+   npm run tomaton-app:validate -- tomaton-apps/<name>/dist
+   npm run tomaton-apps:run -- <name>
    ```
+
+## Your apps and the examples
+
+- **Your apps are kept in `tomaton-apps/`** of the clone, each in a folder of its own, and the examples in `example-apps/`, a clone of [`tomatonapp/example-apps`](https://github.com/tomatonapp/example-apps). Git passes over both, so the devkit's own files stay as they were, and `git pull` brings a newer devkit without touching an app.
+- **An app is found by its name in both folders**, at any depth. A name that two apps have, in one folder or across the two, is refused as several, so a new app takes a name no example has.
+- **The devkit carries the libraries an app's frontend and tests import**: React and React DOM, Motion, Three with its types, Phaser, and Vitest. A library an app needs beside these is installed in the clone (`npm install <library>`), which adds it to the devkit's `package.json`: a change of your own, kept when you pull a newer devkit.
+- **An app's tests proceed whole sessions among its agents** with the devkit's own entries, `@tomatonapp/devkit/session-in-database` and `@tomatonapp/devkit/description`, imported by the package's name from inside the clone ("Building, and a newer devkit").
+- `npm run tomaton-apps:test` and `npm run tomaton-apps:typecheck` reach the apps of both folders; the devkit's own checks (`npm run lint`, `npm run typecheck`, `npm test`) leave both folders alone, so a clone with apps in it passes them.
+
+## Writing an app with an AI
+
+An AI can write an app in a clone, given:
+
+- this README;
+- [`tomaton-app`'s `docs/writing-an-app.md`](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md), the guide to writing an app;
+- the format's spec, as JSON Schema files: `node_modules/@tomatonapp/tomaton/spec/` (a tomaton and an agent) and `node_modules/@tomatonapp/tomaton-app/spec/` (the manifest and the display strings), each beside its package's README;
+- the example, `example-apps/penguin-floe/`: an app with its agents, its frontend and its tests, written as the guide says.
+
+It checks its work with the commands of "From nothing to an app in the browser", step 4.
 
 ## Starting it
 
-Installed in a folder of your own (`npm install github:tomatonapp/devkit`, "Building and installing" below), for an app given by its folder, or by its name under `tomaton-apps/` of the folder the command runs in:
+From the clone's folder, for an app given by its name, under `tomaton-apps/` or `example-apps/`, or by its folder:
 
 ```sh
-npx tomaton-app-run <app name or folder>
+npm run tomaton-apps:run -- <app name or folder>
 ```
 
 This writes the app to its `dist/` folder and starts the devkit for it, under the name of the app's folder as its id. Then open http://localhost:5181/. While the command runs, each change you save is built again, and a reload of the page shows it.
@@ -47,12 +71,24 @@ This writes the app to its `dist/` folder and starts the devkit for it, under th
 To serve an app that is already written, give its folder and the app's id:
 
 ```sh
-npx tomaton-devkit <app folder> <app id>
+npm run devkit -- <app folder> <app id>
 ```
 
-Both take `--port <n>`, `--sandbox-port <n>` and `--artifacts <folder>`, and the two options for time limits below. The rooms are kept in `artifacts/<app id>/` of the folder the command runs in unless `--artifacts` names another folder.
+Both take `--port <n>`, `--sandbox-port <n>` and `--artifacts <folder>`, and the two options for time limits below. A folder is meant from where the command is typed. The rooms are kept in `artifacts/<app id>/` of the clone unless `--artifacts` names another folder.
 
-In the repository the packages are developed in, `npm run tomaton-apps:run -- <app name or folder>` and `npm run devkit -- <app folder> <app id>` run the same commands from their sources, from the repository's root.
+| Command | Does |
+|---|---|
+| `npm run tomaton-apps:run -- <app name or folder>` | builds an app and serves it, and builds it again on each change |
+| `npm run devkit -- <app folder> <app id>` | serves an app already built |
+| `npm run tomaton-apps:build -- <app name or folder>` | builds an app and writes it to its `dist/`, checked first |
+| `npm run tomaton-apps:typecheck -- [<app name or folder>...]` | type-checks the apps given, or every folder under `tomaton-apps/` and `example-apps/` that has a `tsconfig.json`, each with its own |
+| `npm run tomaton-apps:test -- [<filter>...]` | runs the apps' tests, in both folders; a filter keeps the test files whose path holds it, such as an app's name |
+| `npm run tomaton:validate -- <file.json>...` | checks a tomaton's JSON |
+| `npm run tomaton-app:validate -- <dir>...` | checks a folder as an app, such as an app's `dist/` |
+| `npm run tomaton-app:types -- <dir> <out file>` | writes an app's frontend types |
+| `npm run tomaton:start -- ...` and the three others | proceed a session from the terminal ("The command line") |
+
+The repository the packages are developed in has the same commands, under the same names, at its root, where they run every package from its sources.
 
 ## Time limits
 
@@ -80,20 +116,18 @@ Stay well under the limits: the site may compute more slowly than your computer.
 
 `--scene-seconds <n>` makes the limit of a scene and a start shorter, from 1 to 25 seconds, and `--agent-seconds <n>` that of an agent, from 1 to 20, so you can see what happens when one is passed. They cannot make a limit longer. Anything else is refused, with exit code 2 and the reason.
 
-`tomaton-start`, `tomaton-continue` and the other commands that proceed a session in the terminal have no time limit. So try your app on the devkit's pages too.
+`npm run tomaton:start`, `npm run tomaton:continue` and the other commands that proceed a session in the terminal have no time limit. So try your app on the devkit's pages too.
 
 ## The command line
 
 The command line proceeds a session one action at a time, kept as a room between actions, so that a person can take part among agents from the terminal.
 
-| Program | Does |
+| Command | Does |
 |---|---|
-| `tomaton-start <json dir> <actor>... [--seed <root seeds>]` | starts a session as a room and proceeds it; with an agent as every actor it proceeds the whole session |
-| `tomaton-continue <room id> <actor index> <action as JSON>` | submits a person's action for the scene the session is at, and proceeds the session once the scene is ready |
-| `tomaton-view <room id> <actor index \| audience>` | prints one actor's `LiveSession` as JSON |
-| `tomaton-record <room id>` | prints the record so far as JSON Lines, with the `secret` line last once the session is over |
-
-In the repository the packages are developed in, `npm run tomaton:start -- ...` and the three others (`tomaton:continue`, `tomaton:view`, `tomaton:record`) run the same programs from their sources.
+| `npm run tomaton:start -- <json dir> <actor>... [--seed <root seeds>]` | starts a session as a room and proceeds it; with an agent as every actor it proceeds the whole session |
+| `npm run tomaton:continue -- <room id> <actor index> <action as JSON>` | submits a person's action for the scene the session is at, and proceeds the session once the scene is ready |
+| `npm run tomaton:view -- <room id> <actor index \| audience>` | prints one actor's `LiveSession` as JSON |
+| `npm run tomaton:record -- <room id>` | prints the record so far as JSON Lines, with the `secret` line last once the session is over |
 
 - Each takes `--artifacts <dir>`.
 - `<json dir>` holds `tomaton.json` and `agents/<id>.json`: an app's `schema/` folder. Each `<actor>` is `person` or the id of an agent there, in actor order; an id may be given more than once.
@@ -104,11 +138,11 @@ In the repository the packages are developed in, `npm run tomaton:start -- ...` 
 - A session that fails as it is proceeded is kept all the same, with what was applied and the `failed` line. One that cannot be started keeps nothing.
 - No command has a time limit: a scene or an agent that goes round without end is stopped by `MAX_TRANSITIONS_TAKEN` alone.
 - An app's sessions are kept as rooms and in no folder of the app.
-- `tomaton-continue` tells no open page: it is not the devkit's server.
+- `tomaton:continue` tells no open page: it is not the devkit's server.
 
 ## Where the rooms are kept
 
-Each room, opened on the pages or by `tomaton-start`, is kept as an **artifact**: a folder with its session in a SQLite file, at `<artifact directory>/<app id>/<room id>/`. The artifact directory is `artifacts/` of the folder the command runs in, which `npm run` makes the folder of its `package.json`, unless `--artifacts` names another. A room whose files no longer fit the devkit is refused as unreadable, and may be deleted. [`src/artifacts/README.md`](src/artifacts/README.md) has the rest.
+Each room, opened on the pages or by `npm run tomaton:start`, is kept as an **artifact**: a folder with its session in a SQLite file, at `<artifact directory>/<app id>/<room id>/`. The artifact directory is `artifacts/` of the folder the command runs in, which `npm run` makes the clone's, the folder of its `package.json`, unless `--artifacts` names another. Git passes over it. A room whose files no longer fit the devkit is refused as unreadable, and may be deleted. [`src/artifacts/README.md`](src/artifacts/README.md) has the rest.
 
 ## How the devkit works
 
@@ -124,7 +158,7 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 | `src/server/` | Node's code with Effect: the `/api/` addresses, the sandbox, the proxy, the pages' data | nothing of the pages', React's, TanStack's or Vite's |
 | `src/shared/` | what the server writes and the pages read: every `/api/` address spelled once (`api_addresses.ts`), the shapes that go over them (`api_shapes.ts`), the pages' data | only Effect and the session controller's types |
 | `src/artifacts/` | a room kept as an artifact | none of the three above |
-| `src/cli/` | the command lines, each a program (`bin`) | |
+| `src/cli/` | the command lines, each run by a command of `package.json` (`npm run devkit`, `npm run tomaton-apps:run`, `npm run tomaton:start`, …) | |
 | `src/session_in_database.ts` | a session opened in a database and proceeded, an entry of its own: `@tomatonapp/devkit/session-in-database` | |
 | `src/start_devkit.ts`, `src/pages_server.ts`, `src/index.ts` | the top, which starts the server and then Vite | |
 
@@ -132,7 +166,7 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 
 ### Two ports
 
-- **5181** is Vite (`pages_server.ts`). It serves the devkit's own pages and passes every address under `/api/` on, a room's socket included, to the devkit's server, which listens on a free port nothing else is told of. A devkit that runs from its sources has Vite's dev server serve the pages' sources, with hot reload; an installed one has Vite serve the pages its build wrote, as files ([`src/pages/README.md`](src/pages/README.md), "Vite").
+- **5181** is Vite (`pages_server.ts`). It serves the devkit's own pages and passes every address under `/api/` on, a room's socket included, to the devkit's server, which listens on a free port nothing else is told of. A devkit that runs from its sources, as in a clone, has Vite's dev server serve the pages' sources, with hot reload; one that runs from its build has Vite serve the pages the build wrote, as files ([`src/pages/README.md`](src/pages/README.md), "Vite").
 - **5182** is the sandbox (`server/sandbox/sandbox.ts`). It serves the frame's page of the app's frontend, and the pictures of the app's description (`GET /metadata/images/<name>.png`), since a file an author made is never served under the site's own address.
 - The pages' policy lets their frame hold the second port and nothing else. Vite sends it with each response, and sends a page whole, never 304: a 304 carries no headers and would leave a browser with the policy of a page it kept.
 
@@ -159,16 +193,18 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 
 ### Its options
 
-- `tomaton-devkit <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]` starts it (`npm run devkit -- ...` in the repository the packages are developed in). `tomaton-app-run <app name or folder>` (`npm run tomaton-apps:run -- ...` there) builds an app and starts it, and takes the same options but the app and the app id.
-- **The devkit always holds a room's session to the site's limits**: 25 seconds for a scene and for the start of a session, and 20 for an agent's question (`DEFAULT_TIME_LIMITS` of `src/start_devkit.ts`, which is also the most an option may ask). **`--scene-seconds` and `--agent-seconds` only make a limit shorter**, each a whole number of seconds, from 1 to 25 for a scene and from 1 to 20 for an agent; anything else is refused with 2 and the reason, by `src/cli/devkit.ts` and `src/cli/run_app.ts` alike, both from `DEFAULT_TIME_LIMITS`. The start of a session is held to the scene's. The commands that proceed a session from the terminal (`tomaton-start` and the others) take no such option and have no limit.
+- `npm run devkit -- <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]` starts it. `npm run tomaton-apps:run -- <app name or folder>` builds an app and starts it, and takes the same options but the app and the app id.
+- **The devkit always holds a room's session to the site's limits**: 25 seconds for a scene and for the start of a session, and 20 for an agent's question (`DEFAULT_TIME_LIMITS` of `src/start_devkit.ts`, which is also the most an option may ask). **`--scene-seconds` and `--agent-seconds` only make a limit shorter**, each a whole number of seconds, from 1 to 25 for a scene and from 1 to 20 for an agent; anything else is refused with 2 and the reason, by `src/cli/devkit.ts` and `src/cli/run_app.ts` alike, both from `DEFAULT_TIME_LIMITS`. The start of a session is held to the scene's. The commands that proceed a session from the terminal (`npm run tomaton:start` and the others) take no such option and have no limit.
 
-### Building and installing
+### Building, and a newer devkit
 
-- **The package is built to JavaScript and type declarations**, in `dist/`, which git ignores: `npm run build` runs TypeScript over `src/` without its tests and its pages (`tsc -p tsconfig.build.json`, which rewrites the `.ts` of each relative import to `.js`), and then `vite build`, which writes the pages to `dist/built_pages/`. `prepare` runs it, so npm builds the package when it installs it from git, and a clone is built by `npm install`. Node runs no `.ts` file inside `node_modules`, so an installed devkit runs what was built, and serves its built pages.
-- The entry `description` (`src/pages/room_page/description/description_tree.ts`) is built with the rest, since it runs in Node. An installed package holds `dist/` alone (`files`).
+- **The devkit is cloned, not installed**: it has no programs (`bin`) and lists no files of a package (`files`). Its commands are those of its `package.json`, run from the clone's folder: its own (`devkit`, `tomaton-apps:run`, `tomaton:start`, `tomaton:continue`, `tomaton:view`, `tomaton:record`) run its sources with Node, which runs a `.ts` file outside `node_modules`, and each prints its own `npm run` command in its usage line; the others run the programs of `@tomatonapp/tomaton` and `@tomatonapp/tomaton-app`, installed in `node_modules` and run from their builds.
+- **It names the other packages by their repositories** (`"@tomatonapp/tomaton-app": "github:tomatonapp/tomaton-app"`, and so on), so that `npm install` in a clone fetches and builds them all, and it carries the libraries an app imports ("Your apps and the examples").
+- **It is built all the same**, to JavaScript and type declarations in `dist/`, which git ignores: `npm run build` runs TypeScript over `src/` without its tests and its pages (`tsc -p tsconfig.build.json`, which rewrites the `.ts` of each relative import to `.js`), and then `vite build`, which writes the pages to `dist/built_pages/`, served when the devkit runs from its build. `prepare` runs it, so `npm install` builds a clone. The entry `description` (`src/pages/room_page/description/description_tree.ts`) is built with the rest, since it runs in Node.
+- **An app's test in a clone reaches the devkit's entries by the package's own name**: the app is inside the clone, whose `package.json` is named `@tomatonapp/devkit`, so Node and Vitest resolve `@tomatonapp/devkit/session-in-database` to the clone itself, through its `exports`, to what `dist/` holds (`vitest.apps.config.ts`). So after a change to the devkit's `src/`, `npm run build` again before the apps' tests. TypeScript, told the condition below by an app's `tsconfig.json`, reads the same entries from `src/`, and every other package from its build, which has no sources.
 - **Each entry of `exports` names the built files, and the sources under the condition `tomatonapp-sources`**, which a linked copy (a workspace, or `npm link`) is resolved with, so it runs from its sources with no build between an edit and its effect ([`tomaton`'s `docs/architecture.md`](https://github.com/tomatonapp/tomaton/blob/main/docs/architecture.md) says how each tool is told). A tool that is not told it reads `dist/`, which is out of date or missing; `src/test/index.test.ts` checks that every package the devkit imports is read from its sources where it is linked, and from its build where it is installed.
-- **It names the other packages by their repositories** (`"@tomatonapp/tomaton-app": "github:tomatonapp/tomaton-app"`, and so on), so that `npm install github:tomatonapp/devkit` in an empty folder fetches and builds them all.
-- **Its programs** (`bin`): `tomaton-devkit` and `tomaton-app-run`, which serve an app ("Starting it"), and `tomaton-start`, `tomaton-continue`, `tomaton-view` and `tomaton-record`, which proceed a session ("The command line"). Each prints its own name in its usage line. Installed, they run the built `cli/`; in the repository the packages are developed in, the root's `npm run` commands run their sources.
+- **A newer devkit is `git pull` and `npm install`**, which installs what the newer devkit names and builds it again. Your apps, the examples and the rooms are in folders git passes over, so a pull leaves them as they are.
+- **The packages it stands on stay at the commits npm first installed**, which npm keeps in the clone's own `package-lock.json` (git passes over it, since a lock file kept in the repository would pin every clone to one commit): `npm install` keeps them, and `npm update` fetches the newest of each, with the newest of the libraries within what the devkit names.
 
 ### Tests
 

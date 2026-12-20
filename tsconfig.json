@@ -1,5 +1,6 @@
 {
-	// Type-checks the devkit: its server and its commands, which run in Node, its pages, which run in a browser (React, .tsx), the Vite config it is served with, the tests' config, and its tests.
+	// Type-checks the devkit: its server and its commands, which run in Node, its pages, which run in a browser (React, .tsx), the Vite config it is served with, the tests' configs, and its tests.
+	// The apps under tomaton-apps/ and example-apps/ are left out: each is type-checked with its own tsconfig.json (npm run tomaton-apps:typecheck).
 	// "npm run typecheck" at the root runs it, as "npm run typecheck --workspaces" does for every workspace.
 	"compilerOptions": {
 		"target": "es2022",
@@ -18,5 +19,5 @@
 		"noEmit": true,
 		"skipLibCheck": true
 	},
-	"include": ["src", "vite.config.ts", "vitest.config.ts"]
+	"include": ["src", "vite.config.ts", "vitest.config.ts", "vitest.apps.config.ts"]
 }
