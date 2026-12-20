@@ -1,0 +1,124 @@
+/* The room page: the devkit's bar at the top, and the room filling the rest of the window, the frame over the controls, and the description's blocks in its drawer. Layout only: the colours and the type are the theme's. */
+html,
+body,
+#pages {
+	height: 100%;
+}
+
+.room-page {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.bar .development {
+	margin: 0;
+	padding: 2px 16px 6px;
+}
+
+.bar #notice:not(:empty) {
+	padding: 0 16px 8px;
+}
+
+.room-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+main.room {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.session-frame {
+	display: block;
+	flex: 1 1 auto;
+	width: 100%;
+	min-height: 320px;
+	border: 0;
+}
+
+.controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	padding: 8px 12px;
+	border-top: 1px solid var(--color-border);
+}
+
+.controls .buttons {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.controls .seek {
+	display: flex;
+	flex: 1 1 260px;
+	align-items: center;
+	gap: 12px;
+}
+
+.controls .view-slider {
+	flex: 1;
+	min-width: 120px;
+}
+
+.controls .counter {
+	min-width: 8.5em;
+	white-space: nowrap;
+}
+
+.description-text > * + * {
+	margin-top: 0.75rem;
+}
+
+.description-text table {
+	border-collapse: collapse;
+}
+
+.description-text th,
+.description-text td {
+	padding: 3px 8px;
+	border: 1px solid var(--color-border);
+}
+
+.description-text :is(ul, ol) {
+	padding-left: 1.5rem;
+}
+
+.description-text ul {
+	list-style: disc;
+}
+
+.description-text ol {
+	list-style: decimal;
+}
+
+.description-text li > :is(ul, ol, p) {
+	margin-top: 0.25rem;
+}
+
+.description-text img {
+	max-width: 100%;
+	height: auto;
+}
+
+.description-text blockquote {
+	padding-left: 0.75rem;
+	border-left: 3px solid var(--color-border);
+}
+
+.description-text pre {
+	overflow-x: auto;
+	padding: 6px 8px;
+	border: 1px solid var(--color-border);
+}
+
+.description-text a {
+	text-decoration: underline;
+}

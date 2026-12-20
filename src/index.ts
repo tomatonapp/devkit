@@ -1,0 +1,67 @@
+/**
+ * The devkit: what someone who writes an app is given to run it on their
+ * own computer. It is given the path of an app, the app's id and
+ * the artifact directory, keeps the app's rooms as artifacts in
+ * `<artifact directory>/<app id>`, and serves what the site will serve: a
+ * checked app, the app's frontend in a sandboxed frame from a second
+ * port, and the session controller, connected to a proxy over those rooms.
+ *
+ * It knows nothing of how an app's frontend is built, which its command
+ * that runs an app asks of `@tomatonapp/tomaton-app`, and of how this
+ * repository files its apps it knows one thing only (`requireAppId`).
+ * Nothing outside the tests imports `@tomatonapp/tomaton`: what the devkit needs
+ * of a session it takes from `@tomatonapp/session-service`, and of an app from
+ * `@tomatonapp/tomaton-app`.
+ *
+ * Reading order. The source is in four parts, and what each may import is
+ * checked by `test/index.test.ts`: `shared/`, what the server writes and the
+ * pages read (nothing of Node's, nothing of the browser's); `server/`, Node's
+ * code with Effect; `pages/`, the browser's code, which is Vite's root; and
+ * the top, which starts both, with the command line, the artifacts and
+ * `session_in_database.ts`, which the three share.
+ *
+ *   session_in_database.ts                 a session opened in a database and proceeded as far as its agents take it, each call held to the time limits it is given (`@tomatonapp/devkit/session-in-database`)
+ *   artifacts/room_id.ts                   the room id that names a room and its artifact
+ *   artifacts/artifacts.ts                 a room kept as a directory: who takes part, and its session in a database (an artifact)
+ *   shared/api_addresses.ts                every address under /api/, spelled once
+ *   shared/api_shapes.ts                   what goes over them
+ *   shared/standing.ts                     where a session stands, in words
+ *   shared/room_list_data.ts               what the room list is given
+ *   shared/room_page_data.ts               what the room page is given
+ *   server/person_icon.ts                  the icon of a person
+ *   server/response.ts                     a response of the devkit's as data, and what Effect's server writes for it
+ *   server/served_app.ts                   the app, read and checked again for every page
+ *   server/proxy/open_sessions.ts          the session of each room opened, kept open while the devkit runs, and the line each room's calls stand in
+ *   server/proxy/proxy.ts                  what a page sends, read with schemas; opening a room, reading a view and sending an action
+ *   server/proxy/room_sockets.ts           the open sockets of each room, with the actor each is for
+ *   server/proxy/api.ts                    the proxy's addresses, as the responses they give
+ *   server/rooms_shown.ts                  what the pages show of a room
+ *   server/page_data.ts                    the pages' data, as JSON
+ *   server/sandbox/sandbox.ts              the second port: the frame's page of the app's frontend
+ *   server/server.ts                       the /api/ addresses and the sandbox, with the routes of each
+ *   pages/index.html                       the page every page of the devkit is
+ *   pages/page.css                         the look every page shares
+ *   pages/page_data_request.ts             the requests the pages ask for a page's data with
+ *   pages/page_loading.tsx                 what every route shares
+ *   pages/room_list/new_room_request.ts    the request the form opens a room with
+ *   pages/room_list/room_list_view.tsx     the room list, and the form that opens a room
+ *   pages/room_page/shown_actor.ts         whose views a room page shows
+ *   pages/room_page/action_request.ts      the request a person's action is sent with
+ *   pages/room_page/room_page_view.tsx     the room page: the devkit's bar, and the session controller
+ *   pages/routes/__root.tsx                the root route: the page for an address no route names
+ *   pages/routes/index.tsx                 /: the room list
+ *   pages/routes/$appId/room/$roomId.tsx   /<app id>/room/<room id>?actor=<n>: a room
+ *   pages/routeTree.gen.ts                 the route tree, written from routes/ by TanStack's generator; not edited
+ *   pages/router.tsx                       the router, made on the route tree
+ *   pages/main.tsx                         the start of the pages, which the page loads
+ *   ../vite.config.ts                      the Vite config of the pages, which serves them from their sources and builds them into dist/built_pages/
+ *   pages_server.ts                        the first port: Vite over the pages, from their sources or built, which passes /api/ on
+ *   start_devkit.ts                        the server, then Vite in front, with its ports and time limits when none are given
+ *   cli/devkit.ts                          `tomaton-devkit`: the command that starts it
+ *   cli/run_app.ts                         `tomaton-app-run`: an app built into its dist/, the devkit started for it, and the app built again after each change
+ *   cli/session_cli.ts                     the commands that proceed a session kept as an artifact, one action at a time
+ *   cli/session_start.ts                   `tomaton-start`, and `tomaton-continue`, `tomaton-view` and `tomaton-record` beside it: each command a program
+ */
+export { DEFAULT_ARTIFACT_DIRECTORY } from './artifacts/artifacts.ts';
+export type { TimeLimits } from './session_in_database.ts';
+export { DEFAULT_PORT, DEFAULT_SANDBOX_PORT, DEFAULT_TIME_LIMITS, type DevkitOptions, devkitStartedInWords, type RunningDevkit, startDevkit } from './start_devkit.ts';

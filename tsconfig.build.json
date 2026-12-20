@@ -1,0 +1,17 @@
+{
+	// Builds the devkit's server, its commands and its entries to JavaScript and type declarations in dist/, for an installed package, which Node cannot run from .ts.
+	// The pages are left out, which `vite build` writes to dist/built_pages/ instead, but for the entry `description` (description_tree.ts), which runs in Node; and the tests.
+	// Links are kept as they are, so that a package it imports, read from its sources where it is linked, stays one of node_modules/, which TypeScript checks against and does not compile into this build.
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"noEmit": false,
+		"rewriteRelativeImportExtensions": true,
+		"declaration": true,
+		"preserveSymlinks": true,
+		"rootDir": "src",
+		"outDir": "dist"
+	},
+	"include": ["src"],
+	"exclude": ["src/**/test", "src/pages"],
+	"files": ["src/pages/room_page/description/description_tree.ts"]
+}

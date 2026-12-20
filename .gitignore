@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# The rooms the devkit keeps, in the folder it runs in.
+/artifacts/
+# No lock file is kept: it would pin the other packages to one commit of their repositories.
+package-lock.json

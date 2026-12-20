@@ -1,0 +1,30 @@
+/* The room list (`room_list_view.tsx`): its width, who takes part in each room, and the places of the form that opens one. Layout only: the colours and the type are the theme's. Every rule is the room list's alone, since the room page's styles are on the same page. */
+main.room-list {
+	max-width: 960px;
+	margin: 0 auto;
+	padding: 24px 16px;
+}
+.room-list .actors {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+.room-list .actor {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.room-list .places {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.room-list .place {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+.room-list .place-name {
+	min-width: 5em;
+}

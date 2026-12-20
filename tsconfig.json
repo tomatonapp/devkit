@@ -1,0 +1,22 @@
+{
+	// Type-checks the devkit: its server and its commands, which run in Node, its pages, which run in a browser (React, .tsx), the Vite config it is served with, the tests' config, and its tests.
+	// "npm run typecheck" at the root runs it, as "npm run typecheck --workspaces" does for every workspace.
+	"compilerOptions": {
+		"target": "es2022",
+		"lib": ["es2022", "dom", "dom.iterable"],
+		"jsx": "react-jsx",
+		"types": ["node"],
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		// The workspaces' packages from their sources, by the condition of their "exports", and not from what a build of theirs wrote.
+		"customConditions": ["tomatonapp-sources"],
+		"verbatimModuleSyntax": true,
+		"allowImportingTsExtensions": true,
+		"resolveJsonModule": true,
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"noEmit": true,
+		"skipLibCheck": true
+	},
+	"include": ["src", "vite.config.ts", "vitest.config.ts"]
+}

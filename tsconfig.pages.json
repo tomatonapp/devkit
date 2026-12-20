@@ -1,0 +1,11 @@
+{
+	// Type-checks the pages (src/pages) and what they share with the server (src/shared) as the browser runs them: without Node's types,
+	// so the compiler refuses Node's modules and globals there (process, Buffer). Their tests run in Node, and tsconfig.json checks them.
+	// The other way, the server without the DOM's types, does not hold: shared/ takes its types of the session controller from its sources, which are the browser's.
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"types": []
+	},
+	"include": ["src/pages", "src/shared"],
+	"exclude": ["src/**/test"]
+}

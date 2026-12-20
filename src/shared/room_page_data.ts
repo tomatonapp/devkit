@@ -1,0 +1,39 @@
+/** What the room page is given (`GET /api/rooms/<room id>`). It holds nothing of the browser and nothing of Node's, so the server writes it and the page reads it. */
+import type { LocaleDirectory, RoomActor } from '@tomatonapp/session-controller';
+
+/** Whose views the audience sees: no actor's. */
+export const AUDIENCE = -1;
+
+/** What an app says in one locale directory, as the room page is given it: what the session controller reads, and the description, which the page shows itself. */
+export type RoomPageLocaleDirectory = LocaleDirectory & {
+	/** The description, in Markdown. */
+	readonly description: string;
+};
+
+/** The app's words as the room page is given them: in which directory each of the app's locales are, which directory any other locale is shown, and each directory's, from which the page chooses. */
+export type RoomPageApp = {
+	readonly localeDirectories: Readonly<Record<string, string>>;
+	readonly defaultLocaleDirectory: string;
+	readonly directories: Readonly<Record<string, RoomPageLocaleDirectory>>;
+};
+
+export type RoomPageData = {
+	readonly roomId: string;
+	/** The id of the app the room is of, which its address starts with. */
+	readonly appId: string;
+	/** The app's title. */
+	readonly title: string;
+	/** The name each actor goes by, in actor order, as the devkit's bar says it. */
+	readonly names: ReadonlyArray<string>;
+	/** The index of each actor who is a person. */
+	readonly personIndices: ReadonlyArray<number>;
+	/** The actors as the session controller is handed them. */
+	readonly actors: ReadonlyArray<RoomActor>;
+	readonly app: RoomPageApp;
+	/** The address of the frame's page, on the sandbox's port. */
+	readonly frameAddress: string;
+	/** The address the app's pictures are under, ending in `/`, on the sandbox's port: the picture `images/lake.png` of a description is at `<picturesAddress>lake.png`. */
+	readonly picturesAddress: string;
+	/** Whose views are shown when the address names nobody: the first person the scene waits for, or the first person, or the audience. */
+	readonly firstShown: number;
+};

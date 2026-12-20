@@ -1,0 +1,9 @@
+/* What the devkit's pages add to Astryx's theme: the page's own colour, and the room of a page that says there is no such room. The pages import it after the theme (`main.tsx`), before each page's own styles. */
+body {
+	margin: 0;
+	background: var(--color-background-body);
+}
+/* A page that says there is no such room. */
+main.no-room {
+	padding: 16px;
+}

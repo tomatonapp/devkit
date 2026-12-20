@@ -1,0 +1,76 @@
+{
+  "name": "@tomatonapp/devkit",
+  "version": "0.0.0",
+  "description": "A tomaton app served and run on your own computer, as the site runs it.",
+  "license": "MIT",
+  "repository": "github:tomatonapp/devkit",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "tomatonapp-sources": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./session-in-database": {
+      "tomatonapp-sources": "./src/session_in_database.ts",
+      "types": "./dist/session_in_database.d.ts",
+      "default": "./dist/session_in_database.js"
+    },
+    "./description": {
+      "tomatonapp-sources": "./src/pages/room_page/description/description_tree.ts",
+      "types": "./dist/pages/room_page/description/description_tree.d.ts",
+      "default": "./dist/pages/room_page/description/description_tree.js"
+    }
+  },
+  "bin": {
+    "tomaton-devkit": "./dist/cli/devkit.js",
+    "tomaton-app-run": "./dist/cli/run_app.js",
+    "tomaton-start": "./dist/cli/session_start.js",
+    "tomaton-continue": "./dist/cli/session_continue.js",
+    "tomaton-view": "./dist/cli/session_view.js",
+    "tomaton-record": "./dist/cli/session_record.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && vite build --logLevel error",
+    "prepare": "npm run build",
+    "test": "vitest",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.pages.json",
+    "lint": "biome lint"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.22",
+    "@astryxdesign/theme-neutral": "^0.7.22",
+    "@effect/platform-node": "^4.1.4",
+    "@stylexjs/stylex": "^0.19.2",
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/router-plugin": "^1.170.1",
+    "@tomatonapp/session-controller": "github:tomatonapp/session-controller",
+    "@tomatonapp/session-service": "github:tomatonapp/session-service",
+    "@tomatonapp/tomaton-app": "github:tomatonapp/tomaton-app",
+    "@types/mdast": "^4.0.4",
+    "effect": "^4.1.4",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5",
+    "vite": "^8.3.8"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@tanstack/router-generator": "1.169.1",
+    "@tomatonapp/tomaton": "github:tomatonapp/tomaton",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3",
+    "vitest": "~5.0.3"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
