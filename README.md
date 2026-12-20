@@ -12,7 +12,7 @@ The first sections are for people who make apps: the shortest way to an app in t
 
 ## From nothing to an app in the browser
 
-1. Clone the devkit and install what it stands on. npm fetches the packages (`tomaton`, `tomaton-app`, `session-service`, `session-controller`) from their repositories and builds each, then builds the devkit, which takes a minute or two:
+1. Clone the devkit and install what it stands on, with Node 24 or later, which runs the devkit's TypeScript sources as they are. npm fetches the packages (`tomaton`, `tomaton-app`, `session-service`, `session-controller`) from their repositories and builds each, then builds the devkit, which takes a minute or two:
 
    ```sh
    git clone https://github.com/tomatonapp/devkit.git
@@ -27,7 +27,9 @@ The first sections are for people who make apps: the shortest way to an app in t
    npm run tomaton-apps:run -- penguin-floe
    ```
 
-3. Make your own app in `tomaton-apps/<name>/`, as [`tomaton-app`'s guide](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md) says. The folder's name is the app's id, and the name the commands find it by.
+   `clover-hour` in place of `penguin-floe` runs the other example.
+
+3. Make your own app in `tomaton-apps/<name>/`, a folder you make (`mkdir -p tomaton-apps/<name>`), since a new clone has no `tomaton-apps/`, as [`tomaton-app`'s guide](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md) says. The folder's name is the app's id, and the name the commands find it by.
 4. Check it, run its tests, build it into `tomaton-apps/<name>/dist/`, which is checked again before it is written, check what was built, and serve it:
 
    ```sh
@@ -52,9 +54,9 @@ The first sections are for people who make apps: the shortest way to an app in t
 An AI can write an app in a clone, given:
 
 - this README;
-- [`tomaton-app`'s `docs/writing-an-app.md`](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md), the guide to writing an app;
+- [`tomaton-app`'s `docs/writing-an-app.md`](https://github.com/tomatonapp/tomaton-app/blob/main/docs/writing-an-app.md), the guide to writing an app, which a clone holds after `npm install` at `node_modules/@tomatonapp/tomaton-app/docs/writing-an-app.md`, beside [`frame.md`](https://github.com/tomatonapp/tomaton-app/blob/main/docs/frame.md), the guide to the frame (every package in `node_modules/@tomatonapp/` holds its README and each guide that README links to);
 - the format's spec, as JSON Schema files: `node_modules/@tomatonapp/tomaton/spec/` (a tomaton and an agent) and `node_modules/@tomatonapp/tomaton-app/spec/` (the manifest and the display strings), each beside its package's README;
-- the example, `example-apps/penguin-floe/`: an app with its agents, its frontend and its tests, written as the guide says.
+- the examples, `example-apps/penguin-floe/` and `example-apps/clover-hour/`: apps with their agents, their frontends and their tests, written as the guide says; in Penguin Floe one actor is active at a time, and in Clover Hour every actor sends an action in every scene.
 
 It checks its work with the commands of "From nothing to an app in the browser", step 4.
 
@@ -198,7 +200,7 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 
 ### Building, and a newer devkit
 
-- **The devkit is cloned, not installed**: it has no programs (`bin`) and lists no files of a package (`files`). Its commands are those of its `package.json`, run from the clone's folder: its own (`devkit`, `tomaton-apps:run`, `tomaton:start`, `tomaton:continue`, `tomaton:view`, `tomaton:record`) run its sources with Node, which runs a `.ts` file outside `node_modules`, and each prints its own `npm run` command in its usage line; the others run the programs of `@tomatonapp/tomaton` and `@tomatonapp/tomaton-app`, installed in `node_modules` and run from their builds.
+- **The devkit is cloned, not installed**: it has no programs (`bin`) and lists no files of a package (`files`), and every relative link of its Markdown leads to a file of the clone, one git keeps, which `src/test/markdown_links.test.ts` holds. Its commands are those of its `package.json`, run from the clone's folder: its own (`devkit`, `tomaton-apps:run`, `tomaton:start`, `tomaton:continue`, `tomaton:view`, `tomaton:record`) run its sources with Node, which runs a `.ts` file outside `node_modules`, and each prints its own `npm run` command in its usage line; the others run the programs of `@tomatonapp/tomaton` and `@tomatonapp/tomaton-app`, installed in `node_modules` and run from their builds.
 - **It names the other packages by their repositories** (`"@tomatonapp/tomaton-app": "github:tomatonapp/tomaton-app"`, and so on), so that `npm install` in a clone fetches and builds them all, and it carries the libraries an app imports ("Your apps and the examples").
 - **It is built all the same**, to JavaScript and type declarations in `dist/`, which git ignores: `npm run build` runs TypeScript over `src/` without its tests and its pages (`tsc -p tsconfig.build.json`, which rewrites the `.ts` of each relative import to `.js`), and then `vite build`, which writes the pages to `dist/built_pages/`, served when the devkit runs from its build. `prepare` runs it, so `npm install` builds a clone. The entry `description` (`src/pages/room_page/description/description_tree.ts`) is built with the rest, since it runs in Node.
 - **An app's test in a clone reaches the devkit's entries by the package's own name**: the app is inside the clone, whose `package.json` is named `@tomatonapp/devkit`, so Node and Vitest resolve `@tomatonapp/devkit/session-in-database` to the clone itself, through its `exports`, to what `dist/` holds (`vitest.apps.config.ts`). So after a change to the devkit's `src/`, `npm run build` again before the apps' tests. TypeScript, told the condition below by an app's `tsconfig.json`, reads the same entries from `src/`, and every other package from its build, which has no sources.
