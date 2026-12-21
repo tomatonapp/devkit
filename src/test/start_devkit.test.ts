@@ -10,11 +10,10 @@ import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton';
 import { letAnyoneSend, pickUp, take } from '@tomatonapp/tomaton/test';
-import { FRAME_CSP } from '@tomatonapp/tomaton-app';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schemaDirectoryOf } from '../server/served_app.ts';
 import { DEFAULT_TIME_LIMITS, devkitStartedInWords, type RunningDevkit, startDevkit } from '../start_devkit.ts';
-import { ECHOING_FRONTEND, APP_ID, writePickUp } from './test_app.ts';
+import { ECHOING_FRONTEND, APP_ID, scriptHashOf, writePickUp } from './test_app.ts';
 
 const pickUpApp = writePickUp('server');
 // Pick Up with everyone active at once, so that one person's action makes no scene ready, and two people send for one scene.
@@ -122,10 +121,11 @@ describe('the devkit', () => {
 		await expect(startDevkit({ appDirectory: pickUpApp.appDirectory, appId: APP_ID, artifactDirectory: pickUpApp.artifactDirectory, port, sandboxPort: 0, timeLimits: DEFAULT_TIME_LIMITS })).rejects.toThrow(`Port ${port} is already in use`);
 	});
 
-	it("serves the frame's page from the sandbox's port, which only the devkit's pages may hold", async () => {
+	it("serves the frame's page from the sandbox's port, under a policy that names the page's script, which only the devkit's pages may hold", async () => {
 		const frame = await ask({ path: '/', origin: devkit.sandboxOrigin });
 		expect(frame.status).toBe(200);
-		expect(frame.headers.get('content-security-policy')).toBe(`${FRAME_CSP}; frame-ancestors ${devkit.siteOrigin}`);
+		const csp = frame.headers.get('content-security-policy') ?? '';
+		expect([csp.includes(`; script-src 'sha256-${scriptHashOf(frame.text)}'; `), csp.endsWith(`; frame-ancestors ${devkit.siteOrigin}`)]).toEqual([true, true]);
 		expect(frame.text).toContain(ECHOING_FRONTEND);
 		expect((await ask({ path: '/rooms', origin: devkit.sandboxOrigin })).status).toBe(404);
 	});

@@ -122,7 +122,10 @@ const sentActionRoute = Effect.gen(function* () {
 });
 
 /** GET / of the sandbox: the frame's page. */
-const framePageRoute = Effect.map(Effect.service(ServedService), (served) => responseOf(framePageResponseOf({ appDirectory: served.appDirectory, siteOrigin: served.siteOrigin })));
+const framePageRoute = Effect.service(ServedService).pipe(
+	Effect.flatMap((served) => framePageResponseOf({ appDirectory: served.appDirectory, siteOrigin: served.siteOrigin })),
+	Effect.map(responseOf),
+);
 
 /** GET /metadata/images/<name>.png of the sandbox: a picture of the app's description. */
 const pictureRoute = Effect.gen(function* () {

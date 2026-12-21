@@ -2,8 +2,10 @@
  * What the devkit's tests share: Pick Up's small app, the one the
  * tests of `@tomatonapp/tomaton-app` share, written into a folder of its own
  * for each test file, with a frontend that speaks the five messages, and an
- * artifact directory for its rooms.
+ * artifact directory for its rooms; and the hash a frame's page's policy
+ * names its script by.
  */
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -55,3 +57,9 @@ export const writePickUp = (
 		remove: () => rmSync(folder, { recursive: true, force: true }),
 	};
 };
+
+/** The SHA-256, in base64, of the text between the script tags of the frame's page `page`: the hash its policy is to name, worked out apart from the code that wrote both. */
+export const scriptHashOf = (page: string): string =>
+	createHash('sha256')
+		.update(/<script type="module">([^]*)<\/script>/u.exec(page)?.[1] ?? '', 'utf8')
+		.digest('base64');

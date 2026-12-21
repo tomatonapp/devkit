@@ -3,11 +3,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton';
 import { take } from '@tomatonapp/tomaton/test';
-import { FRAME_CSP } from '@tomatonapp/tomaton-app';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_TIME_LIMITS } from '../../start_devkit.ts';
 import { takeGoingRound } from '../../test/going_round.ts';
-import { APP_ID, writePickUp } from '../../test/test_app.ts';
+import { APP_ID, scriptHashOf, writePickUp } from '../../test/test_app.ts';
 import { schemaDirectoryOf } from '../served_app.ts';
 import { roomsFolderOf } from '../proxy/proxy.ts';
 import { type RunningServers, startServers } from '../server.ts';
@@ -48,7 +47,8 @@ describe('startServers', () => {
 		const list = await ask({ origin: servers.apiOrigin, path: '/api/rooms' });
 		expect([list.status, JSON.parse(list.text)]).toEqual([200, expect.objectContaining({ appId: APP_ID, rooms: [] })]);
 		const frame = await ask({ origin: servers.sandboxOrigin, path: '/' });
-		expect([frame.status, frame.headers.get('content-security-policy')]).toEqual([200, `${FRAME_CSP}; frame-ancestors ${SITE_ORIGIN}`]);
+		const csp = frame.headers.get('content-security-policy') ?? '';
+		expect([frame.status, csp.includes(`; script-src 'sha256-${scriptHashOf(frame.text)}'; `), csp.endsWith(`; frame-ancestors ${SITE_ORIGIN}`)]).toEqual([200, true, true]);
 	});
 
 	it('responds with 404 Not found on each port at an address none of its routes names', async () => {
