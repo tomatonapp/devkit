@@ -90,33 +90,27 @@ Both take `--port <n>`, `--sandbox-port <n>` and `--artifacts <folder>`, and the
 | `npm run tomaton-app:types -- <dir> <out file>` | writes an app's frontend types |
 | `npm run tomaton:start -- ...` and the three others | proceed a session from the terminal ("The command line") |
 
-The repository the packages are developed in has the same commands, under the same names, at its root, where they run every package from its sources.
-
 ## Time limits
 
 | What | May take at most |
 |---|---|
-| The start of a session | 25 seconds |
-| One scene | 25 seconds |
-| An agent choosing its action | 20 seconds |
+| The start of a session | 3 seconds |
+| One scene | 3 seconds |
+| An agent choosing its action | 3 seconds |
 
-**Your app must keep to these limits.** The 25 seconds of a start and a scene come from Cloudflare, which runs the site:
-
-- The site performs each scene in one database transaction, so a scene is kept whole or not at all.
-- Cloudflare ends such a transaction after 30 seconds, and this cannot be raised.
-- So the site stops a scene at 25 seconds, undoes it, and says what went wrong.
-
-The 20 seconds of an agent are the site's own limit, shorter than a scene's.
+**Your app must keep to these limits.** They are the site's, and they are there because everyone in a room waits for the slowest: a scene is performed only once each agent has chosen its action.
 
 The devkit holds your app to the same limits, so you find a slow app here, not after you upload it. When one is passed:
 
 - A slow start starts no session.
-- A slow scene ends the session, with "the scene took more than 25 seconds".
-- A slow agent ends the session, with "the agent did not choose its action within 20 seconds".
+- A slow scene ends the session, with "the scene took more than 3 seconds".
+- A slow agent ends the session, with "the agent did not choose its action within 3 seconds".
 
-Stay well under the limits: the site may compute more slowly than your computer.
+The site tries a slow scene or a slow agent up to 3 times more before it ends the session, in case its computer was busy. The devkit does not, so that you see the problem at once. Do not count on those tries: an agent that is slow by its own work is slow each time.
 
-`--scene-seconds <n>` makes the limit of a scene and a start shorter, from 1 to 25 seconds, and `--agent-seconds <n>` that of an agent, from 1 to 20, so you can see what happens when one is passed. They cannot make a limit longer. Anything else is refused, with exit code 2 and the reason.
+**Stay well under the limits**, since the site may compute more slowly than your computer: an agent that chooses its action within a quarter of a second here has room to spare.
+
+`--scene-seconds <n>` makes the limit of a scene and a start shorter, and `--agent-seconds <n>` that of an agent, each from 1 to 3 seconds, so you can see what happens when one is passed. They cannot make a limit longer. Anything else is refused, with exit code 2 and the reason.
 
 `npm run tomaton:start`, `npm run tomaton:continue` and the other commands that proceed a session in the terminal have no time limit. So try your app on the devkit's pages too.
 
@@ -187,8 +181,8 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 
 - `openSessionInDatabase` opens the session with each agent actor in one transaction; `resumeSessionInDatabase` resumes them. Each is given the time limits (`TimeLimits`: a scene's milliseconds, which the start is held to too, and an agent's question's), or none.
 - `proceedSession` proceeds the session as far as its agents take it: each agent actor yet to submit chooses its action and submits it, in actor order; a ready scene is performed; it stops when the scene waits for people alone or the session is over. An agent that fails ends the session in failure. Each call is one transaction.
-- **Given time limits, each call that runs the tomaton or an agent is held to its time** (`inTransactionWithinTime`): it runs in a transaction that may pause, `BEGIN` to `COMMIT` on the session's database, pausing every 256 operations so that the time is heard, and once the time has passed it is stopped at a pause and rolled back, keeping nothing. One expression is never cut short. A start past its time keeps nothing (`StartTookTooLong`); a scene past its own ends the session in failure, of the tomaton ("the scene took more than 25 seconds"), and an agent's action past its own, of its actor ("the agent did not choose its action within 20 seconds"), each in a transaction of its own. The words say the time and name no state, and the room's page shows them in its bar.
-- **The limits are the site's**: on the site each call is one transaction that may pause, which Cloudflare ends after 30 seconds, so the site stops a start or a scene at 25 to roll it back and say why, and an agent's question at 20, a limit of its own. The devkit holds an app to the same seconds, so an author meets them here first.
+- **Given time limits, each call that runs the tomaton or an agent is held to its time** (`inTransactionWithinTime`): it runs in a transaction that may pause, `BEGIN` to `COMMIT` on the session's database, pausing every 256 operations so that the time is heard, and once the time has passed it is stopped at a pause and rolled back, keeping nothing. One expression is never cut short. A start past its time keeps nothing (`StartTookTooLong`); a scene past its own ends the session in failure, of the tomaton ("the scene took more than 3 seconds"), and an agent's action past its own, of its actor ("the agent did not choose its action within 3 seconds"), each in a transaction of its own. The words say the time and name no state, and the room's page shows them in its bar.
+- **The limits are the site's**: 3 seconds each for a start, a scene and an agent's question, so an author meets them here first. The site tries a slow scene or question up to 3 times more before it ends the session; the devkit tries nothing again, so that an author sees at once what is too slow.
 - **Given none, it waits as long as an advance takes**, which `MAX_TRANSITIONS_TAKEN` bounds, in `inTransaction`, with no pause added: the command line, and a session kept in memory. Neither the app nor the session service knows of a time.
 - It runs in the devkit's own process, after a session is started and after each action that made a scene ready.
 - The apps' tests, and a tool that proceeds a series of sessions, proceed whole sessions among agents with it, on a database in memory, with no time limit.
@@ -196,7 +190,7 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 ### Its options
 
 - `npm run devkit -- <app dir> <app id> [--artifacts <dir>] [--port <n>] [--sandbox-port <n>] [--agent-seconds <n>] [--scene-seconds <n>]` starts it. `npm run tomaton-apps:run -- <app name or folder>` builds an app and starts it, and takes the same options but the app and the app id.
-- **The devkit always holds a room's session to the site's limits**: 25 seconds for a scene and for the start of a session, and 20 for an agent's question (`DEFAULT_TIME_LIMITS` of `src/start_devkit.ts`, which is also the most an option may ask). **`--scene-seconds` and `--agent-seconds` only make a limit shorter**, each a whole number of seconds, from 1 to 25 for a scene and from 1 to 20 for an agent; anything else is refused with 2 and the reason, by `src/cli/devkit.ts` and `src/cli/run_app.ts` alike, both from `DEFAULT_TIME_LIMITS`. The start of a session is held to the scene's. The commands that proceed a session from the terminal (`npm run tomaton:start` and the others) take no such option and have no limit.
+- **The devkit always holds a room's session to the site's limits**: 3 seconds each for a scene, the start of a session and an agent's question (`DEFAULT_TIME_LIMITS` of `src/start_devkit.ts`, which is also the most an option may ask). **`--scene-seconds` and `--agent-seconds` only make a limit shorter**, each a whole number of seconds from 1 to 3; anything else is refused with 2 and the reason, by `src/cli/devkit.ts` and `src/cli/run_app.ts` alike, both from `DEFAULT_TIME_LIMITS`. The start of a session is held to the scene's. The commands that proceed a session from the terminal (`npm run tomaton:start` and the others) take no such option and have no limit.
 
 ### Building, and a newer devkit
 

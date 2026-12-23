@@ -271,6 +271,6 @@ describe('the time limits', () => {
 
 describe('secondsInWordsOf', () => {
 	it('says a number of milliseconds in seconds, one second as one', () => {
-		expect([secondsInWordsOf(25_000), secondsInWordsOf(1_000), secondsInWordsOf(500)]).toEqual(['25 seconds', '1 second', '0.5 seconds']);
+		expect([secondsInWordsOf(3_000), secondsInWordsOf(1_000), secondsInWordsOf(500)]).toEqual(['3 seconds', '1 second', '0.5 seconds']);
 	});
 });

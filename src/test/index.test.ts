@@ -203,8 +203,8 @@ describe('the package', () => {
 });
 
 describe('the entry', () => {
-	it('exports the time limits whoever starts the devkit gives it unless told to make them shorter: 25 seconds for a scene and 20 for an agent\'s question', () => {
-		expect(devkit.DEFAULT_TIME_LIMITS).toEqual({ millisecondsForScene: 25_000, millisecondsForAgentQuestion: 20_000 });
+	it('exports the time limits whoever starts the devkit gives it unless told to make them shorter: 3 seconds each for a scene and an agent\'s question', () => {
+		expect(devkit.DEFAULT_TIME_LIMITS).toEqual({ millisecondsForScene: 3_000, millisecondsForAgentQuestion: 3_000 });
 	});
 });
 

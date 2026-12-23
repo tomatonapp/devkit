@@ -67,7 +67,7 @@ class AgentTookTooLong extends Data.TaggedError('AgentTookTooLong') {}
 /** How many operations a call held to a time runs between two pauses, at which the time is heard: often enough to stop the call near its time, seldom enough to cost little. */
 const OPERATIONS_BETWEEN_PAUSES = 256;
 
-/** `milliseconds` as a number of seconds, in words: "1 second", "25 seconds". */
+/** `milliseconds` as a number of seconds, in words: "1 second", "3 seconds". */
 export const secondsInWordsOf = (milliseconds: number): string => {
 	const seconds = milliseconds / 1_000;
 	return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;

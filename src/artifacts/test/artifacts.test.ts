@@ -570,7 +570,7 @@ describe('messageOfFailure', () => {
 describe('messageOfSessionFailure', () => {
 	it("says why a session failed: the tomaton's rules, an actor's agent, or the scene limit", () => {
 		expect(messageOfSessionFailure({ type: 'tomaton', path: '/mainFunction', message: 'no' })).toBe('the tomaton failed at /mainFunction: no');
-		expect(messageOfSessionFailure({ type: 'tomaton', path: '', message: 'the scene took more than 25 seconds' })).toBe('the tomaton failed: the scene took more than 25 seconds');
+		expect(messageOfSessionFailure({ type: 'tomaton', path: '', message: 'the scene took more than 3 seconds' })).toBe('the tomaton failed: the scene took more than 3 seconds');
 		expect(messageOfSessionFailure({ type: 'actor', actorIndex: 2, path: '/mainFunction/states/a', message: 'no' })).toBe('the agent of actor 2 failed at /mainFunction/states/a: no');
 		expect(messageOfSessionFailure({ type: 'actor', actorIndex: 2, path: '', message: 'no' })).toBe('the agent of actor 2 failed: no');
 		expect(messageOfSessionFailure({ type: 'scene_limit', sceneLimit: 9 })).toBe('the session reached its limit of 9 scenes');

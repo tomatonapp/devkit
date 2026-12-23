@@ -18,8 +18,8 @@ export const DEFAULT_PORT = 5181;
 /** The port of the sandbox when none is given: the one after the pages'. */
 export const DEFAULT_SANDBOX_PORT = 5182;
 
-/** How long a scene, the start of a session too, and an agent's question of a room may take when the command says nothing, and the most it may ask: 25 seconds for a scene and 20 for an agent's question, the site's limits, so that an author meets them here first. */
-export const DEFAULT_TIME_LIMITS: TimeLimits = { millisecondsForScene: 25_000, millisecondsForAgentQuestion: 20_000 };
+/** How long a scene, the start of a session too, and an agent's question of a room may take when the command says nothing, and the most it may ask: 3 seconds each, the site's limits, so that an author meets them here first. */
+export const DEFAULT_TIME_LIMITS: TimeLimits = { millisecondsForScene: 3_000, millisecondsForAgentQuestion: 3_000 };
 
 export type DevkitOptions = {
 	/** The app it serves: an app's `dist/`. */

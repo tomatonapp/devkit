@@ -24,26 +24,26 @@ const run = (...typed: ReadonlyArray<string>) => {
 
 describe('--agent-seconds and --scene-seconds', () => {
 	it.each([
-		['1', '25'],
-		['20', '1'],
-	])('are taken as whole numbers of seconds, from 1 to 20 for an agent and from 1 to 25 for a scene, here %s and %s, and the devkit goes on to start', (agentSeconds, sceneSeconds) => {
+		['1', '3'],
+		['3', '1'],
+	])('are taken as whole numbers of seconds, from 1 to 3 each, here %s and %s, and the devkit goes on to start', (agentSeconds, sceneSeconds) => {
 		const started = run(APP_DIRECTORY, NOT_AN_APP_ID, '--agent-seconds', agentSeconds, '--scene-seconds', sceneSeconds);
 		expect([started.exitCode, started.err.startsWith(`the devkit cannot start: "${NOT_AN_APP_ID}" is not an app id`)]).toEqual([1, true]);
 	});
 
 	it.each([
-		['--scene-seconds', '0', 25],
-		['--scene-seconds', '26', 25],
-		['--scene-seconds', '2.5', 25],
-		['--agent-seconds', '0', 20],
-		['--agent-seconds', '21', 20],
-		['--agent-seconds', '-1', 20],
-		['--agent-seconds', 'ten', 20],
-	])('refuse %s %s with the usage, which says why and that %s is the most', (option, written, mostSeconds) => {
-		expect(run(APP_DIRECTORY, NOT_AN_APP_ID, option, written)).toEqual({ exitCode: 2, err: `${option} needs a whole number of seconds from 1 to ${mostSeconds}, the most the site allows\n${USAGE}\n` });
+		['--scene-seconds', '0'],
+		['--scene-seconds', '4'],
+		['--scene-seconds', '2.5'],
+		['--agent-seconds', '0'],
+		['--agent-seconds', '4'],
+		['--agent-seconds', '-1'],
+		['--agent-seconds', 'ten'],
+	])('refuse %s %s with the usage, which says why and that 3 is the most', (option, written) => {
+		expect(run(APP_DIRECTORY, NOT_AN_APP_ID, option, written)).toEqual({ exitCode: 2, err: `${option} needs a whole number of seconds from 1 to 3, the most the site allows\n${USAGE}\n` });
 	});
 
 	it('refuse an option given no number', () => {
-		expect(run(APP_DIRECTORY, NOT_AN_APP_ID, '--scene-seconds')).toEqual({ exitCode: 2, err: `--scene-seconds needs a whole number of seconds from 1 to 25, the most the site allows\n${USAGE}\n` });
+		expect(run(APP_DIRECTORY, NOT_AN_APP_ID, '--scene-seconds')).toEqual({ exitCode: 2, err: `--scene-seconds needs a whole number of seconds from 1 to 3, the most the site allows\n${USAGE}\n` });
 	});
 });

@@ -6,9 +6,8 @@
  * `<app dir>` is an app (its `dist/`), and `<app id>` the
  * app's id, which names the folder of the artifact directory its rooms are
  * kept in. `--agent-seconds` and `--scene-seconds` make shorter how long an
- * agent's question and a scene of a room may take, from 1 second to the 20 and
- * the 25 of `DEFAULT_TIME_LIMITS`, the most the site allows, which hold
- * unless given.
+ * agent's question and a scene of a room may take, from 1 second to the 3 of
+ * `DEFAULT_TIME_LIMITS`, the most the site allows, which hold unless given.
  * Exits with 1 when it cannot start, and 2 when the command was not
  * understood.
  */

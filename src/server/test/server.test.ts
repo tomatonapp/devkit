@@ -100,7 +100,7 @@ describe("a room's socket opened while a scene is performed", () => {
 			appDirectory: goingRound.appDirectory,
 			rooms: roomsFolderOf({ artifactDirectory: goingRound.artifactDirectory, appId: APP_ID }),
 			sandboxPort: 0,
-			timeLimits: { millisecondsForScene: 400, millisecondsForAgentQuestion: 20_000 },
+			timeLimits: { millisecondsForScene: 400, millisecondsForAgentQuestion: DEFAULT_TIME_LIMITS.millisecondsForAgentQuestion },
 		});
 		held.startServing(SITE_ORIGIN);
 	});

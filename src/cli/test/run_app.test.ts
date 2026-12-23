@@ -92,7 +92,7 @@ describe('what it refuses', () => {
 		[['pick-up', '--watch'], 'there is no option --watch'],
 		[['pick-up', '--port', '0'], '--port needs a port number from 1 to 65535'],
 		[['pick-up', '--artifacts'], '--artifacts needs the name of a directory'],
-		[['pick-up', '--scene-seconds', '26'], '--scene-seconds needs a whole number of seconds from 1 to 25, the most the site allows'],
+		[['pick-up', '--scene-seconds', '4'], '--scene-seconds needs a whole number of seconds from 1 to 3, the most the site allows'],
 	])('%j, with why and the usage, ending with 2', (typed, reason) => {
 		expect(run(...typed)).toEqual({ exitCode: 2, err: `${reason}\n${USAGE}\n` });
 	});
