@@ -1,11 +1,11 @@
 /**
- * Pick Up and its agent (`@tomatonapp/tomaton/test`), each changed so that one
+ * Pick Up and its agent (`@tomatonapp/tomaton-v1/test`), each changed so that one
  * call goes round without end: the start, the scene of a take, or the agent's
  * question of a take. Each state it goes round computes a thousand products,
  * so that it goes round slowly enough for a time limit to stop it long before
  * `MAX_TRANSITIONS_TAKEN` ends it: about a second to its 10,000 transitions.
  */
-import { pickUp, taker } from '@tomatonapp/tomaton/test';
+import { pickUp, taker } from '@tomatonapp/tomaton-v1/test';
 
 /** The numbers from 1 to 10. */
 const TEN = '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]';

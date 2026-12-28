@@ -1,15 +1,15 @@
 /**
  * The devkit, on a database in memory: Pick Up opened with its
  * agent actors and proceeded by them, compared with the same session proceeded
- * straight through with `@tomatonapp/tomaton`, and each call held to the time
+ * straight through with `@tomatonapp/tomaton-v1`, and each call held to the time
  * limits it is given, keeping nothing once it is past them, or to none.
  */
-import { type ActorAction, readTomaton, readAgent, secretLineOf, seedsOf, toJsonLines } from '@tomatonapp/tomaton';
+import { type ActorAction, readTomaton, readAgent, secretLineOf, seedsOf, toJsonLines } from '@tomatonapp/tomaton-v1';
 import { inTransaction, type SessionDatabase, type SessionRecord, SessionService, sessionStanding, sessionStart, agentActor, recordLine, submittedAction, AUDIENCE } from '@tomatonapp/session-service';
 import { IN_MEMORY, openSessionDatabase } from '@tomatonapp/session-service/node';
 import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
-import { pickUp, proceededInMemory, take, taker } from '@tomatonapp/tomaton/test';
+import { pickUp, proceededInMemory, take, taker } from '@tomatonapp/tomaton-v1/test';
 import { type SessionInDatabase, openSessionInDatabase, proceedSession, resumeSessionInDatabase, secondsInWordsOf, type TimeLimits } from '../session_in_database.ts';
 import { agentGoingRound, startGoingRound, takeGoingRound } from './going_round.ts';
 

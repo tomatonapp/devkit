@@ -33,4 +33,4 @@ Everything done with an artifact is in `artifacts.ts`, which the command line an
 
 ## Tests
 
-`test/artifacts.test.ts` runs Pick Up, the small tomaton of `tomaton/`'s tests (`@tomatonapp/tomaton/test`), in artifact directories of its own, and `devkit/src/cli/test/session_cli.test.ts` runs the command line as a program, since it ends the process. Both compare what was kept with a session proceeded straight through in memory.
+`test/artifacts.test.ts` runs Pick Up, the small tomaton of `tomaton-v1/`'s tests (`@tomatonapp/tomaton-v1/test`), in artifact directories of its own, and `devkit/src/cli/test/session_cli.test.ts` runs the command line as a program, since it ends the process. Both compare what was kept with a session proceeded straight through in memory.

@@ -1,8 +1,8 @@
 /** The proxy's addresses, as the responses they give, with no server: a request for a room's socket read as taken or refused, the view, an action, and a room opened; and each held to the time limits of the open sessions. */
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton';
-import { letAnyoneSend, pickUp, take } from '@tomatonapp/tomaton/test';
+import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton-v1';
+import { letAnyoneSend, pickUp, take } from '@tomatonapp/tomaton-v1/test';
 import { AUDIENCE } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';

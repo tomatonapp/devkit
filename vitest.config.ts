@@ -15,7 +15,7 @@ import { defaultServerConditions } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 /** Whether Node reads the packages from their sources here. */
-const READS_SOURCES = import.meta.resolve('@tomatonapp/tomaton').endsWith('.ts');
+const READS_SOURCES = import.meta.resolve('@tomatonapp/tomaton-v1').endsWith('.ts');
 
 export default defineConfig({
 	ssr: { resolve: { conditions: READS_SOURCES ? ['tomatonapp-sources', ...defaultServerConditions] : [...defaultServerConditions] } },

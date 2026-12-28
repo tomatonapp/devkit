@@ -9,7 +9,7 @@
  * It knows nothing of how an app's frontend is built, which its command
  * that runs an app asks of `@tomatonapp/tomaton-app`, and of how this
  * repository files its apps it knows one thing only (`requireAppId`).
- * Nothing outside the tests imports `@tomatonapp/tomaton`: what the devkit needs
+ * Nothing outside the tests imports `@tomatonapp/tomaton-v1`: what the devkit needs
  * of a session it takes from `@tomatonapp/session-service`, and of an app from
  * `@tomatonapp/tomaton-app`.
  *

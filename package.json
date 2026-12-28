@@ -68,7 +68,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@tanstack/router-generator": "1.169.1",
-    "@tomatonapp/tomaton": "github:tomatonapp/tomaton",
+    "@tomatonapp/tomaton-v1": "github:tomatonapp/tomaton-v1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

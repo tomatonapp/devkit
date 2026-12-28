@@ -6,7 +6,7 @@ import { Effect, Fiber } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
 import { seedsOf } from '@tomatonapp/session-service';
 import { IN_MEMORY, openSessionDatabase } from '@tomatonapp/session-service/node';
-import { pickUp } from '@tomatonapp/tomaton/test';
+import { pickUp } from '@tomatonapp/tomaton-v1/test';
 import { openSessionInDatabase } from '../../../session_in_database.ts';
 import { OpenSessions } from '../open_sessions.ts';
 

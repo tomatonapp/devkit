@@ -7,16 +7,16 @@
  * with Pick Up and its agent, `pick-up/schema`, whose app id is
  * `pick-up`, and an artifact directory for each test. Each session is
  * compared with the same session proceeded straight through with
- * `@tomatonapp/tomaton`.
+ * `@tomatonapp/tomaton-v1`.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { type ActorAction, readTomaton, readAgent, rootSeedsOf, type Seeds, secretLineOf, seedsOf } from '@tomatonapp/tomaton';
+import { type ActorAction, readTomaton, readAgent, rootSeedsOf, type Seeds, secretLineOf, seedsOf } from '@tomatonapp/tomaton-v1';
 import { ActionRefused, type TomatonAction, type SessionRecord, MigrationFailed, toJsonLines, UnfitStoredSession, AUDIENCE } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { letAnyoneSend, pickUp, proceededInMemory, take, taker } from '@tomatonapp/tomaton/test';
+import { letAnyoneSend, pickUp, proceededInMemory, take, taker } from '@tomatonapp/tomaton-v1/test';
 import {
 	type Artifact,
 	DEFAULT_ARTIFACT_DIRECTORY,
@@ -143,7 +143,7 @@ const sendAfresh = ({ artifact, action, actorIndex = 0, scene }: { readonly arti
 
 /**
  * The record, as JSON Lines, of the same session proceeded straight through
- * with `@tomatonapp/tomaton`: actor 0, a person, sends `actions`, one after another,
+ * with `@tomatonapp/tomaton-v1`: actor 0, a person, sends `actions`, one after another,
  * and the others are the agent. When they end the session, the record ends with
  * the `secret` line, as whoever keeps a session adds it.
  */

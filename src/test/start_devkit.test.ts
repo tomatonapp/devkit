@@ -8,8 +8,8 @@
 import { writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
-import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton';
-import { letAnyoneSend, pickUp, take } from '@tomatonapp/tomaton/test';
+import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton-v1';
+import { letAnyoneSend, pickUp, take } from '@tomatonapp/tomaton-v1/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schemaDirectoryOf } from '../server/served_app.ts';
 import { DEFAULT_TIME_LIMITS, devkitStartedInWords, type RunningDevkit, startDevkit } from '../start_devkit.ts';

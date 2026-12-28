@@ -13,11 +13,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type TomatonAction, type SessionRecord, type ActorAction, readTomaton, readAgent, rootSeedsOf, type Seeds, secretLineOf, seedsOf, toJsonLines } from '@tomatonapp/tomaton';
+import { type TomatonAction, type SessionRecord, type ActorAction, readTomaton, readAgent, rootSeedsOf, type Seeds, secretLineOf, seedsOf, toJsonLines } from '@tomatonapp/tomaton-v1';
 import { agentActor } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { letAnyoneSend, pickUp, proceededInMemory, take, taker } from '@tomatonapp/tomaton/test';
+import { letAnyoneSend, pickUp, proceededInMemory, take, taker } from '@tomatonapp/tomaton-v1/test';
 import { openArtifactSession } from '../../artifacts/artifacts.ts';
 import type { SessionCommand } from '../session_cli.ts';
 
@@ -168,7 +168,7 @@ const agentIdsOf = (room: StartedRoom): ReadonlyArray<readonly [number, string]>
 		.map(({ actorIndex, agent }) => [actorIndex, [FIRST, SECOND, THIRD][(agent as any).mainFunction.initialContext.asked] ?? ''] as const)
 		.sort(([first], [second]) => first - second);
 
-/** The record, as JSON Lines, of the same session proceeded straight through with `@tomatonapp/tomaton`: the person sends `actions`, one after another. When they end the session, the record ends with the `secret` line, as whoever keeps a session adds it. */
+/** The record, as JSON Lines, of the same session proceeded straight through with `@tomatonapp/tomaton-v1`: the person sends `actions`, one after another. When they end the session, the record ends with the `secret` line, as whoever keeps a session adds it. */
 const proceededStraightThrough = ({ seed, actions }: { readonly seed: number; readonly actions: ReadonlyArray<TomatonAction> }): string =>
 	Effect.runSync(
 		Effect.gen(function* () {

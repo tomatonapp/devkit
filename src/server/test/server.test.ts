@@ -1,8 +1,8 @@
 /** The devkit's server alone, without Vite in front: the `/api/` addresses and the sandbox, on free ports of this computer, serving Pick Up's app, asked over HTTP directly, and a room's socket opened while a scene is performed. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton';
-import { take } from '@tomatonapp/tomaton/test';
+import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton-v1';
+import { take } from '@tomatonapp/tomaton-v1/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_TIME_LIMITS } from '../../start_devkit.ts';
 import { takeGoingRound } from '../../test/going_round.ts';

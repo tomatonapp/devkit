@@ -4,7 +4,7 @@
  * this process, as far as its agents take it, each call one transaction. It
  * proceeds the session after it is opened and after each action a person
  * submits; whatever else proceeds whole sessions among agents outside
- * `@tomatonapp/tomaton` (an app's tests, the series tool) runs it on a database
+ * `@tomatonapp/tomaton-v1` (an app's tests, the series tool) runs it on a database
  * in memory.
  *
  * Given time limits, each call that runs the tomaton or an agent is held to its
