@@ -24,10 +24,10 @@ The first sections are for people who make apps: the shortest way to an app in t
 
    ```sh
    git clone https://github.com/tomatonapp/example-apps.git example-apps
-   npm run tomaton-apps:run -- penguin-floe
+   npm run tomaton-apps:run -- next-door
    ```
 
-   `clover-hour` in place of `penguin-floe` runs the other example.
+   `clover-hour` in place of `next-door` runs the other example.
 
 3. Make your own app in `tomaton-apps/<name>/`, a folder you make (`mkdir -p tomaton-apps/<name>`), since a new clone has no `tomaton-apps/`, laid out as [`tomaton-app`'s README](https://github.com/tomatonapp/tomaton-app/blob/main/README.md#the-files) says, its viewer in `fe/view/`. The folder's name is the app's id, and the name the commands find it by.
 4. Type-check it, run its tests, build it into `tomaton-apps/<name>/dist/`, which is checked again before it is written, check what was built, and serve it:
@@ -55,7 +55,7 @@ An AI can write an app in a clone, given:
 - this README;
 - [`tomaton-app`'s README](https://github.com/tomatonapp/tomaton-app/blob/main/README.md): what each file of an app holds, with a whole app as an example, its checks, its agents and its frame; and [`tomaton`'s README](https://github.com/tomatonapp/tomaton/blob/main/README.md): the definition, its expressions and its limits. A clone holds both after `npm install`, as `node_modules/@tomatonapp/tomaton-app/README.md` and `node_modules/@tomatonapp/tomaton/README.md`;
 - the format's spec, as JSON Schema files, in `node_modules/@tomatonapp/tomaton-app/spec/`: the three files of `schema/` that hold rules (`main.json`, `init.json` and an agent's `agent.json`), the manifest and the display strings;
-- the examples, `example-apps/penguin-floe/` and `example-apps/clover-hour/`: apps with their agents, their frontends and their tests, written as the guide says; in Penguin Floe one actor is active at a time, and in Clover Hour every actor sends an action in every scene.
+- the examples, `example-apps/next-door/` and `example-apps/clover-hour/`: apps with their agents, their frontends and their tests, written as the guide says; in Next Door one actor is active at a time, and in Clover Hour every actor sends an action in every scene.
 
 It checks its work with the commands of "From nothing to an app in the browser", step 4.
 
