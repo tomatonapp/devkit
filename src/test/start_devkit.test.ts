@@ -5,21 +5,16 @@
  * `/api/` addresses and the socket each reached through Vite on the first
  * port; and what it says once started.
  */
-import { writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
-import { join } from 'node:path';
-import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton-v1';
-import { letAnyoneSend, pickUp, take } from '@tomatonapp/tomaton-v1/test';
+import { take, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { schemaDirectoryOf } from '../server/served_app.ts';
 import { DEFAULT_TIME_LIMITS, devkitStartedInWords, type RunningDevkit, startDevkit } from '../start_devkit.ts';
-import { ECHOING_FRONTEND, APP_ID, scriptHashOf, writePickUp } from './test_app.ts';
+import { everyoneActive } from './changed_apps.ts';
+import { rootSeedsFrom } from './root_seeds.ts';
+import { ECHOING_FRONTEND, APP_ID, scriptHashOf, writeWholeApp } from './test_app.ts';
 
-const pickUpApp = writePickUp('server');
 // Pick Up with everyone active at once, so that one person's action makes no scene ready, and two people send for one scene.
-const everyoneActive = pickUp();
-letAnyoneSend(everyoneActive);
-writeFileSync(join(schemaDirectoryOf(pickUpApp.appDirectory), 'tomaton.json'), JSON.stringify(everyoneActive));
+const pickUpApp = writeWholeApp({ name: 'server', files: wholeAppOf(everyoneActive()) });
 let devkit: RunningDevkit;
 
 beforeAll(async () => {
@@ -69,7 +64,7 @@ describe('the devkit', () => {
 	});
 
 	it('opens a room, shows it, and sends an action in it', async () => {
-		const opened = await post({ path: '/api/rooms', body: { actors: ACTORS, rootSeeds: rootSeedsOf(seedsOf({ seed: 1, actorCount: ACTORS.length })) } });
+		const opened = await post({ path: '/api/rooms', body: { actors: ACTORS, rootSeeds: rootSeedsFrom({ seed: 1, actorCount: ACTORS.length }) } });
 		expect(opened.status).toBe(201);
 		const { roomId } = JSON.parse(opened.text) as { readonly roomId: string };
 
@@ -82,7 +77,7 @@ describe('the devkit', () => {
 			appId: APP_ID,
 			frameAddress: `${devkit.sandboxOrigin}/`,
 			picturesAddress: `${devkit.sandboxOrigin}/metadata/images/`,
-			names: ['Actor 1', 'Takes the most', 'Actor 3'],
+			names: ['Actor 1', 'Takes one', 'Actor 3'],
 			personIndices: [0, 2],
 		});
 
@@ -97,7 +92,7 @@ describe('the devkit', () => {
 		expect([after.submittedAction, after.awaitedActors]).toEqual([take(1), [2]]);
 
 		const list = JSON.parse((await ask({ path: '/api/rooms' })).text) as { readonly rooms: ReadonlyArray<{ readonly roomId: string; readonly actors: ReadonlyArray<{ readonly name: string }> }> };
-		expect(list.rooms.find((room) => room.roomId === roomId)?.actors.map(({ name }) => name)).toEqual(['Actor 1', 'Takes the most', 'Actor 3']);
+		expect(list.rooms.find((room) => room.roomId === roomId)?.actors.map(({ name }) => name)).toEqual(['Actor 1', 'Takes one', 'Actor 3']);
 	});
 
 	it("responds with 404 and why to the data of a room id of no room, and of what is not a room id; another app's room, and any other address, is the pages' to say", async () => {
@@ -174,7 +169,7 @@ const statusOfSocketRequest = ({ path, origin }: { readonly path: string; readon
 
 /** Opens a room of Pick Up with `actors` and the root seeds of seed 1, and gives its room id. */
 const openedRoomOf = async (actors: ReadonlyArray<unknown>): Promise<string> =>
-	(JSON.parse((await post({ path: '/api/rooms', body: { actors, rootSeeds: rootSeedsOf(seedsOf({ seed: 1, actorCount: actors.length })) } })).text) as { readonly roomId: string }).roomId;
+	(JSON.parse((await post({ path: '/api/rooms', body: { actors, rootSeeds: rootSeedsFrom({ seed: 1, actorCount: actors.length }) } })).text) as { readonly roomId: string }).roomId;
 
 describe("a room's socket", () => {
 	it('is sent the whole session first, and with two people, one\'s action, taken with an empty response, reaches both sockets without either asking', async () => {
@@ -218,7 +213,7 @@ describe("a room's socket", () => {
 	});
 
 	it('of a session that is over, is sent the whole session with its result, and closed by the room', async () => {
-		const roomId = await openedRoomOf([{ type: 'agent', id: '0' }, { type: 'agent', id: '1' }, { type: 'agent', id: '0' }]);
+		const roomId = await openedRoomOf([{ type: 'agent', id: '0' }, { type: 'agent', id: '0' }, { type: 'agent', id: '0' }]);
 		const audienceSocket = await openSocket({ roomId, actorIndex: -1 });
 		await until(() => audienceSocket.closed);
 		expect([audienceSocket.messages.length, Array.isArray(audienceSocket.messages[0]?.result), audienceSocket.closed]).toEqual([1, true, true]);

@@ -6,9 +6,9 @@ The proxy opens a room, reads a view and sends an action over the artifacts of t
 
 | Address | Does | Responses |
 |---|---|---|
-| `POST /api/rooms` | opens a room | |
+| `POST /api/rooms` | opens a room | 201 with its room id, and `message` when its session failed at once; 400 with `message` when the app has a mistake or does not take those actors |
 | `GET /api/rooms/<room id>/view?actor=<n>` | a `LiveSession` with every view so far, for the tools that drive the room page in a browser | |
-| `POST /api/rooms/<room id>/actions` | sends `{ actorIndex, scene, action }` | 204 when taken; 400 with `message` when not; 404 for no such room; 409 when taken and the session then failed |
+| `POST /api/rooms/<room id>/actions` | sends `{ actorIndex, scene, action }` | 204 when taken; 400 with `message` when not; 404 for no such room; 409 when taken and the session then failed. An action that does not fit the app's `Action` is not taken, and `message` says where and why |
 | `GET /api/rooms/<room id>/socket?actor=<n>` | a room's socket, for a person's index or -1 | 403 for another `Origin`; 404 for no such room; 400 for an index that is neither; 426 for a request that asks for no WebSocket |
 
 ## Where things are
@@ -27,6 +27,7 @@ The proxy opens a room, reads a view and sends an action over the artifacts of t
 - **A room's calls stand in line** (`inLine`), each started once the one before it has ended: opening it, an action with the session proceeded after it and its sockets told, reading a socket's whole session with its joining the room's listeners, the view, and the room page's reading of where the scene stands. A call held to its time pauses so that its time is heard, with its transaction open on the room's one connection, and a pause lets another request in; in line, nothing else uses the room's database until that call has ended, no action falls between a socket's first message and its next, so **a socket has a scene either in the whole session it read when it joined or told to it after, never neither and never both**, and two actions sent at once are taken one after the other. A call runs to its end on a fiber of its own, even when its request goes away.
 - **The response to an action waits for the session to be proceeded**, and says 409 when the session then failed, a scene or an agent past its time among the reasons.
 - **After the room takes an action, each of its sockets is given its own actor's live session**: of each scene report of the session proceeded after it, in order, and then, while the session is not over, of the session as it stands, with no views. A session that is over is sent and the socket closed.
+- **What a viewer is sent is theirs alone**: an actor's views, info and submitted action go to that actor's socket and no other, and the audience's socket gets the audience's views, with no info and no action.
 - **What a socket sends is not read.**
 - **An address that changes a room takes only a request that says it sends JSON**, and what a page sends is read for its shape first.
 - **`tomaton:continue` from the command line tells no open page**: it is not the devkit's server.
@@ -35,4 +36,4 @@ The proxy opens a room, reads a view and sends an action over the artifacts of t
 
 ## Tests
 
-`test/api.test.ts` gives the proxy's responses and reads a socket's request with no server, and stops a start, a scene and an agent's action that go round without end (`src/test/going_round.ts`). `test/room_sockets.test.ts` holds sockets on a server of its own. `test/open_sessions.test.ts` keeps a room's session open, and lines a room's calls up. `src/server/test/server.test.ts` opens a socket while a scene is performed, and has the scene once.
+`test/api.test.ts` gives the proxy's responses and reads a socket's request with no server, and stops a start, a scene and an agent's action that go round without end (`src/test/going_round.ts`). `test/room_sockets.test.ts` holds sockets on a server of its own. `test/open_sessions.test.ts` keeps a room's session open, and lines a room's calls up. `src/server/test/server.test.ts` opens a socket while a scene is performed, and has the scene once; and it reads every message each viewer of a session is sent, for what is another's.

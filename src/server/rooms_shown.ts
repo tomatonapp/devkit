@@ -7,6 +7,7 @@ import type { AppFiles } from '@tomatonapp/tomaton-app';
 import type { RoomActor } from '@tomatonapp/session-controller';
 import type { SceneStanding } from '@tomatonapp/session-service';
 import { type ArtifactStart, type ListedArtifact, personNameOf } from '../artifacts/artifacts.ts';
+import { isAgentNumberWritten } from '../artifacts/session_files.ts';
 import type { ListedRoom } from '../shared/room_list_data.ts';
 import { AUDIENCE } from '../shared/room_page_data.ts';
 import { PERSON_ICON } from './person_icon.ts';
@@ -18,8 +19,8 @@ type StartedActor = ArtifactStart['actors'][number];
 /** The agents of the app as the pages name them: each one's id and name. */
 export type NamedAgents = ReadonlyArray<{ readonly id: string; readonly name: string }>;
 
-/** The number of the agent of `id`, which in an app is its number; -1 for an id that is not one, as in a room opened before the app's agents were numbered. */
-const agentNumberOf = (id: string): number => (/^(0|[1-9][0-9]*)$/u.test(id) ? Number(id) : -1);
+/** The number of the agent of `id`, which in an app is its number; -1 for an id that is not one. */
+const agentNumberOf = (id: string): number => (isAgentNumberWritten(id) ? Number(id) : -1);
 
 /** The name each actor of a room goes by, in actor order: a person's, `Actor <their actor number>`, an agent's in the app's default locale directory, or the agent's id when the app does not name it. */
 export const namesOfActors = ({ actors, agents }: { readonly actors: ReadonlyArray<StartedActor>; readonly agents: NamedAgents }): ReadonlyArray<string> =>

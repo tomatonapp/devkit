@@ -1,25 +1,21 @@
 /** The proxy's addresses, as the responses they give, with no server: a request for a room's socket read as taken or refused, the view, an action, and a room opened; and each held to the time limits of the open sessions. */
-import { readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton-v1';
-import { letAnyoneSend, pickUp, take } from '@tomatonapp/tomaton-v1/test';
+import { readdirSync } from 'node:fs';
+import { take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { AUDIENCE } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
-import { schemaDirectoryOf } from '../../served_app.ts';
+import { agentPastTheLimit, everyoneActive } from '../../../test/changed_apps.ts';
 import { agentGoingRound, startGoingRound, takeGoingRound } from '../../../test/going_round.ts';
-import { APP_ID, writePickUp } from '../../../test/test_app.ts';
+import { rootSeedsFrom } from '../../../test/root_seeds.ts';
+import { APP_ID, writeWholeApp } from '../../../test/test_app.ts';
 import { newRoomResponseOf, readRoomSocketRequest, saysItSendsJson, sentActionResponseOf, viewResponseOf } from '../api.ts';
 import { OpenSessions } from '../open_sessions.ts';
 import { openRoom, roomsFolderOf } from '../proxy.ts';
 import { RoomSockets } from '../room_sockets.ts';
 
-const pickUpApp = writePickUp('api');
-afterAll(pickUpApp.remove);
 // Pick Up with everyone active at once, so that one person's action makes no scene ready, and two people send for one scene.
-const everyoneActive = pickUp();
-letAnyoneSend(everyoneActive);
-writeFileSync(join(schemaDirectoryOf(pickUpApp.appDirectory), 'tomaton.json'), JSON.stringify(everyoneActive));
+const pickUpApp = writeWholeApp({ name: 'api', files: wholeAppOf(everyoneActive()) });
+afterAll(pickUpApp.remove);
 const rooms = roomsFolderOf({ artifactDirectory: pickUpApp.artifactDirectory, appId: APP_ID });
 const SITE_ORIGIN = 'http://localhost:5181';
 const served = { rooms, sessions: new OpenSessions(), siteOrigin: SITE_ORIGIN };
@@ -28,8 +24,8 @@ const served = { rooms, sessions: new OpenSessions(), siteOrigin: SITE_ORIGIN };
 const roomId = await Effect.runPromise(
 	openRoom({
 		rooms,
-		schemaDirectory: schemaDirectoryOf(pickUpApp.appDirectory),
-		newRoom: { actors: [{ type: 'person' }, { type: 'agent', id: '0' }, { type: 'person' }], rootSeeds: rootSeedsOf(seedsOf({ seed: 1, actorCount: 3 })) },
+		appDirectory: pickUpApp.appDirectory,
+		newRoom: { actors: [{ type: 'person' }, { type: 'agent', id: '0' }, { type: 'person' }], rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 3 }) },
 	}),
 ).then(({ artifact }) => artifact.roomId);
 
@@ -68,7 +64,7 @@ const responseNow = <A>(effect: Effect.Effect<A>): A => Effect.runSync(effect);
 const responseLater = <A>(effect: Effect.Effect<A>): Promise<A> => Effect.runPromise(effect);
 
 /** What the addresses that respond over HTTP are given: the rooms, with sockets none of which is open, and the app's agents. */
-const proxyServed = { ...served, schemaDirectory: schemaDirectoryOf(pickUpApp.appDirectory), agentIds: Effect.succeed(['0', '1']), sockets: new RoomSockets() };
+const proxyServed = { ...served, appDirectory: pickUpApp.appDirectory, agentIds: Effect.succeed(['0', '1']), sockets: new RoomSockets() };
 
 describe('saysItSendsJson', () => {
 	it('is whether the Content-Type is JSON, whatever its case and parameters', () => {
@@ -95,6 +91,12 @@ describe('sentActionResponseOf', () => {
 		expect(responseNow(sentActionResponseOf({ served: proxyServed, roomId, body: undefined })).status).toBe(400);
 	});
 
+	it('is 400, saying where and why in words, for an action of the wrong type, which changes nothing', () => {
+		const refused = responseNow(sentActionResponseOf({ served: proxyServed, roomId, body: { actorIndex: 0, scene: 1, action: { count: 'one' } } }));
+		expect([refused.status, JSON.parse(refused.body)]).toEqual([400, { message: expect.stringMatching(/^refused: [^]*count/u) }]);
+		expect('submittedAction' in JSON.parse(responseNow(viewResponseOf({ served: proxyServed, roomId, query: new URLSearchParams({ actor: '0' }) })).body)).toBe(false);
+	});
+
 	it('is 404 for no such room', () => {
 		expect(responseNow(sentActionResponseOf({ served: proxyServed, roomId: 'not-a-room', body: { actorIndex: 0, scene: 1, action: take(1) } })).status).toBe(404);
 	});
@@ -115,6 +117,12 @@ describe('newRoomResponseOf', () => {
 		expect(responseNow(viewResponseOf({ served: proxyServed, roomId: opened, query: new URLSearchParams({ actor: '0' }) })).status).toBe(200);
 	});
 
+	it('is 400 with why for more actors than the app takes, and keeps no room', async () => {
+		const roomsBefore = readdirSync(pickUpApp.roomsDirectory);
+		const refused = await responseLater(newRoomResponseOf({ served: proxyServed, body: { actors: Array.from({ length: 5 }, () => ({ type: 'person' })) } }));
+		expect([refused.status, JSON.parse(refused.body), readdirSync(pickUpApp.roomsDirectory)]).toEqual([400, { message: 'refused: this app takes 2 to 4 actors, not 5' }, roomsBefore]);
+	});
+
 	it('is 400 with why for what is not a room to open', async () => {
 		const response = await responseLater(newRoomResponseOf({ served: proxyServed, body: undefined }));
 		expect([response.status, typeof (JSON.parse(response.body) as { readonly message: unknown }).message]).toEqual([400, 'string']);
@@ -122,16 +130,9 @@ describe('newRoomResponseOf', () => {
 });
 
 describe('the time limits of the open sessions', () => {
-	/** Pick Up's app with `tomaton` as its tomaton and `agent` as its agent `0`, written for one test, its rooms held to half a second for a scene and for an agent's question. */
-	const servedGoingRound = ({ name, tomaton, agent }: { readonly name: string; readonly tomaton?: unknown; readonly agent?: unknown }) => {
-		const written = writePickUp(name);
-		const schemaDirectory = schemaDirectoryOf(written.appDirectory);
-		if (tomaton !== undefined) {
-			writeFileSync(join(schemaDirectory, 'tomaton.json'), JSON.stringify(tomaton));
-		}
-		if (agent !== undefined) {
-			writeFileSync(join(schemaDirectory, 'agents', '0.json'), JSON.stringify(agent));
-		}
+	/** The app `app`, written for one test, its rooms held to half a second for a scene and for an agent's question. */
+	const servedGoingRound = ({ name, app }: { readonly name: string; readonly app: TestApp }) => {
+		const written = writeWholeApp({ name, files: wholeAppOf(app) });
 		afterAll(written.remove);
 		return {
 			written,
@@ -139,33 +140,39 @@ describe('the time limits of the open sessions', () => {
 				rooms: roomsFolderOf({ artifactDirectory: written.artifactDirectory, appId: APP_ID }),
 				sessions: new OpenSessions({ millisecondsForScene: 500, millisecondsForAgentQuestion: 500 }),
 				siteOrigin: SITE_ORIGIN,
-				schemaDirectory,
+				appDirectory: written.appDirectory,
 				agentIds: Effect.succeed(['0', '1']),
 				sockets: new RoomSockets(),
 			},
 		};
 	};
-	const AMONG_AGENTS = { actors: [{ type: 'agent', id: '0' }, { type: 'agent', id: '1' }, { type: 'agent', id: '1' }] };
+	const AMONG_AGENTS = { actors: [{ type: 'agent', id: '0' }, { type: 'agent', id: '0' }] };
 
 	it('refuse a room whose start goes round once it has taken the time of a scene, with why, and keep no room', async () => {
-		const { written, served: goingRound } = servedGoingRound({ name: 'api-start', tomaton: startGoingRound() });
+		const { written, served: goingRound } = servedGoingRound({ name: 'api-start', app: startGoingRound() });
 		const response = await responseLater(newRoomResponseOf({ served: goingRound, body: AMONG_AGENTS }));
 		expect([response.status, JSON.parse(response.body), readdirSync(written.roomsDirectory)]).toEqual([400, { message: 'the start of the session took more than 0.5 seconds' }, []]);
 	});
 
 	it('end a session whose scene goes round in failure once it has taken its time, which the room opened says', async () => {
-		const { served: goingRound } = servedGoingRound({ name: 'api-scene', tomaton: takeGoingRound() });
+		const { served: goingRound } = servedGoingRound({ name: 'api-scene', app: takeGoingRound() });
 		const response = await responseLater(newRoomResponseOf({ served: goingRound, body: AMONG_AGENTS }));
 		expect([response.status, (JSON.parse(response.body) as { readonly message?: string }).message]).toEqual([201, 'the tomaton failed: the scene took more than 0.5 seconds']);
 	});
 
 	it("end a session in failure once an agent's question that goes round has taken its time, which the action that let it be asked gets in response", async () => {
-		const { served: goingRound } = servedGoingRound({ name: 'api-agent', agent: agentGoingRound() });
+		const { served: goingRound } = servedGoingRound({ name: 'api-agent', app: agentGoingRound() });
 		const opened = await responseLater(newRoomResponseOf({ served: goingRound, body: { actors: [{ type: 'person' }, { type: 'agent', id: '0' }, { type: 'agent', id: '1' }] } }));
 		const { roomId: goingRoundRoom } = JSON.parse(opened.body) as { readonly roomId: string };
 		// The person's take makes the first scene ready, after which the agent of actor 1 is asked for its own.
 		const taken = await responseLater(sentActionResponseOf({ served: goingRound, roomId: goingRoundRoom, body: { actorIndex: 0, scene: 1, action: take(1) } }));
 		expect([taken.status, JSON.parse(taken.body)]).toEqual([409, { message: 'the agent of actor 1 failed: the agent did not choose its action within 0.5 seconds' }]);
+	});
+
+	it('are not waited for by an agent whose action is past a limit of `Action`: the session ends at once, as its failure', async () => {
+		const { served: pastTheLimit } = servedGoingRound({ name: 'api-past-the-limit', app: agentPastTheLimit() });
+		const response = await responseLater(newRoomResponseOf({ served: pastTheLimit, body: { actors: [{ type: 'agent', id: '1' }, { type: 'person' }] } }));
+		expect([response.status, JSON.parse(response.body)]).toEqual([201, { roomId: expect.any(String), message: expect.stringMatching(/^the agent of actor 0 failed at extractors\.action: /u) }]);
 	});
 });
 

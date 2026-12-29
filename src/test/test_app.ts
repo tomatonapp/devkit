@@ -1,5 +1,5 @@
 /**
- * What the devkit's tests share: Pick Up's small app, the one the
+ * What the devkit's tests share: Pick Up's small app, one of those the
  * tests of `@tomatonapp/tomaton-app` share, written into a folder of its own
  * for each test file, with a frontend that speaks the five messages, and an
  * artifact directory for its rooms; and the hash a frame's page's policy
@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { AppFiles } from '@tomatonapp/tomaton-app';
 import { bytesOf, validApp } from '@tomatonapp/tomaton-app/test';
 
 /**
@@ -33,22 +34,36 @@ window.addEventListener('message', (received) => {
 window.parent.postMessage({ type: 'ready', version: 1 }, '*');
 `;
 
-/** The app id the tests give Pick Up. */
+/** The app id the tests give their app. */
 export const APP_ID = 'pick-up';
 
-/** A folder of its own for one test file, with Pick Up's app (`app`), the artifact directory its rooms are kept in (`rooms`), and where they are (`rooms/pick-up`, not made yet); and what removes it. */
-export const writePickUp = (
-	name: string,
-): { readonly folder: string; readonly appDirectory: string; readonly artifactDirectory: string; readonly roomsDirectory: string; readonly remove: () => void } => {
-	const folder = mkdtempSync(join(tmpdir(), `tomaton-devkit-${name}-`));
-	const appDirectory = join(folder, 'app');
-	const files = validApp();
-	files.set('frontend/script.js', bytesOf(ECHOING_FRONTEND));
+/** Writes `files`, each by its path in the app, into `directory`. */
+export const writeApp = ({ directory, files }: { readonly directory: string; readonly files: AppFiles }): void => {
 	for (const [path, bytes] of files) {
-		const file = join(appDirectory, ...path.split('/'));
+		const file = join(directory, ...path.split('/'));
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, bytes);
 	}
+};
+
+/** An app written in a folder of its own for a test. */
+export interface WrittenApp {
+	readonly folder: string;
+	/** The app's folder, in `folder`. */
+	readonly appDirectory: string;
+	/** The artifact directory its rooms are kept in, in `folder`. */
+	readonly artifactDirectory: string;
+	/** Where its rooms are, not made yet: `rooms/pick-up`. */
+	readonly roomsDirectory: string;
+	/** Removes `folder`. */
+	readonly remove: () => void;
+}
+
+/** Writes the app of `files`, with the frontend that echoes, in a folder of its own whose name has `name` in it. */
+export const writeWholeApp = ({ name, files }: { readonly name: string; readonly files: AppFiles }): WrittenApp => {
+	const folder = mkdtempSync(join(tmpdir(), `tomaton-devkit-${name}-`));
+	const appDirectory = join(folder, 'app');
+	writeApp({ directory: appDirectory, files: new Map([...files, ['frontend/script.js', bytesOf(ECHOING_FRONTEND)]]) });
 	return {
 		folder,
 		appDirectory,
@@ -57,6 +72,9 @@ export const writePickUp = (
 		remove: () => rmSync(folder, { recursive: true, force: true }),
 	};
 };
+
+/** Writes Pick Up's app, for the test file `name`. */
+export const writePickUp = (name: string): WrittenApp => writeWholeApp({ name, files: validApp() });
 
 /** The SHA-256, in base64, of the text between the script tags of the frame's page `page`: the hash its policy is to name, worked out apart from the code that wrote both. */
 export const scriptHashOf = (page: string): string =>

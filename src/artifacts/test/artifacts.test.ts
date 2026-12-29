@@ -3,20 +3,17 @@
  * app, `artifact.json` and the session in `room.sqlite`, started, found by its
  * room id, sent an action, opened again and listed.
  *
- * The tests write their files in a folder of their own: a JSON directory
- * with Pick Up and its agent, `pick-up/schema`, whose app id is
- * `pick-up`, and an artifact directory for each test. Each session is
- * compared with the same session proceeded straight through with
- * `@tomatonapp/tomaton-v1`.
+ * The tests write their files in a folder of their own: Pick Up in
+ * `pick-up`, which is its app id, and an artifact directory for each test. Each
+ * session is compared with the same session proceeded straight through.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { type ActorAction, readTomaton, readAgent, rootSeedsOf, type Seeds, secretLineOf, seedsOf } from '@tomatonapp/tomaton-v1';
-import { ActionRefused, type TomatonAction, type SessionRecord, MigrationFailed, toJsonLines, UnfitStoredSession, AUDIENCE } from '@tomatonapp/session-service';
+import { ActionRefused, InvalidTomaton, type Seeds, type TomatonAction, type SessionRecord, MigrationFailed, toJsonLines, UnfitStoredSession, AUDIENCE } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { letAnyoneSend, pickUp, proceededInMemory, take, taker } from '@tomatonapp/tomaton-v1/test';
+import { pickUp, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import {
 	type Artifact,
 	DEFAULT_ARTIFACT_DIRECTORY,
@@ -40,64 +37,54 @@ import {
 	startArtifact,
 	Unreadable,
 } from '../artifacts.ts';
-import { InvalidAgentOfActor } from '../../session_in_database.ts';
+import { ActorCountRefused, NoSuchAgent } from '../session_files.ts';
+import { everyoneActive } from '../../test/changed_apps.ts';
 import { startGoingRound } from '../../test/going_round.ts';
+import { rootSeedsFrom, rootSeedsOf, secretLineFrom } from '../../test/root_seeds.ts';
+import { recordStraightThrough } from '../../test/straight_through.ts';
+import { writeApp } from '../../test/test_app.ts';
 
-/** The app id of the tests' JSON directory: the name of the folder it is in. */
+/** The app id of the tests' app: the name of its folder. */
 const APP_ID = 'pick-up';
 /** A room id no test opens. */
 const NO_ROOM_ID = '017f22e2-79b0-7cc3-98c4-dc0c0c07398f';
 
-/** The agent's id in the JSON directory of the tests: its file is `agents/takes.json`. */
-const TAKES = 'takes';
-/** An agent that fails once it is to take from a deck that cards were taken from: its file is `agents/broken.json`. */
-const BROKEN = 'broken';
-/** A file that is not an agent: `agents/invalid.json`. */
-const INVALID = 'invalid';
-
 const PERSON: GivenActor = { type: 'person' };
-const TAKES_AGENT: GivenActor = { type: 'agent', id: TAKES };
-const BROKEN_AGENT: GivenActor = { type: 'agent', id: BROKEN };
+/** Pick Up's agent 0, which takes one card. */
+const TAKES_AGENT: GivenActor = { type: 'agent', id: '0' };
+/** Pick Up's agent 1, whose rules fail. */
+const FAILS_AGENT: GivenActor = { type: 'agent', id: '1' };
 /** A person as actor 0, and the agent as actor 1. */
 const ACTORS: ReadonlyArray<GivenActor> = [PERSON, TAKES_AGENT];
 const AGENTS_ONLY: ReadonlyArray<GivenActor> = [TAKES_AGENT, TAKES_AGENT, TAKES_AGENT];
 
-/** The person's first take, which leaves the agent three cards to take, and their last, which takes the two the agent leaves and ends the session. */
-const FIRST_TAKE: TomatonAction = take(1);
+/** The person's first take, which leaves the agent three cards to take one of, and their last, which takes the two the agent leaves and ends the session. */
+const FIRST_TAKE: TomatonAction = take(3);
 const LAST_TAKE: TomatonAction = take(2);
 
-/** The app id of the JSON directory whose tomaton never starts. */
+/** The app id of the app whose session never starts. */
 const GOING_ROUND_ID = 'going-round';
-/** The app id of the JSON directory of Pick Up with everyone active at once, so that one action makes no scene ready. */
-const EVERYONE_ACTIVE_ID = 'everyone-active';
 
 let folder: string;
-let jsonDirectory: string;
-/** A JSON directory whose tomaton's init function goes round without end (`startGoingRound`), with the agent. */
+/** Pick Up's folder. */
+let appDirectory: string;
+/** The folder of an app whose `init.json` goes round without end (`startGoingRound`). */
 let goingRoundDirectory: string;
-/** A JSON directory of Pick Up with everyone active at once, with the agent. */
+/** The folder of Pick Up with everyone active at once, so that one action makes no scene ready. */
 let everyoneActiveDirectory: string;
 
-/** Writes a JSON directory of `tomaton` and of each of `agents` by its id, in the folder of the app id `appId`; gives the directory. */
-const writeJsonDirectory = ({ appId, tomaton, agents }: { readonly appId: string; readonly tomaton: unknown; readonly agents: Readonly<Record<string, unknown>> }): string => {
-	const directory = join(folder, appId, 'schema');
-	mkdirSync(join(directory, 'agents'), { recursive: true });
-	writeFileSync(join(directory, 'tomaton.json'), JSON.stringify(tomaton));
-	for (const [id, agent] of Object.entries(agents)) {
-		writeFileSync(join(directory, 'agents', `${id}.json`), typeof agent === 'string' ? agent : JSON.stringify(agent));
-	}
+/** Writes the folder of `app` under the app id `appId`, with no more than a session is run from: its manifest and its `schema/`; gives the folder. */
+const writeRules = ({ appId, app }: { readonly appId: string; readonly app: TestApp }): string => {
+	const directory = join(folder, appId);
+	writeApp({ directory, files: new Map([...wholeAppOf(app)].filter(([file]) => file === 'manifest.json' || file.startsWith('schema/'))) });
 	return directory;
 };
 
 beforeAll(() => {
 	folder = mkdtempSync(join(tmpdir(), 'tomaton-artifacts-'));
-	goingRoundDirectory = writeJsonDirectory({ appId: GOING_ROUND_ID, tomaton: startGoingRound(), agents: { [TAKES]: taker() } });
-	const everyoneActive = pickUp();
-	letAnyoneSend(everyoneActive);
-	everyoneActiveDirectory = writeJsonDirectory({ appId: EVERYONE_ACTIVE_ID, tomaton: everyoneActive, agents: { [TAKES]: taker() } });
-	const broken = taker();
-	broken.mainFunction.states.take.assigns[0].value = 'info.deckSize < 6 ? context.counts[9] : context.counts[0]';
-	jsonDirectory = writeJsonDirectory({ appId: APP_ID, tomaton: pickUp(), agents: { [TAKES]: taker(), [BROKEN]: broken, [INVALID]: '{}' } });
+	appDirectory = writeRules({ appId: APP_ID, app: pickUp() });
+	goingRoundDirectory = writeRules({ appId: GOING_ROUND_ID, app: startGoingRound() });
+	everyoneActiveDirectory = writeRules({ appId: 'everyone-active', app: everyoneActive() });
 });
 afterAll(() => {
 	rmSync(folder, { recursive: true, force: true });
@@ -106,9 +93,6 @@ afterAll(() => {
 let artifactDirectories = 0;
 /** An artifact directory no test has used yet, in the test's folder. It does not exist yet. */
 const newArtifactDirectory = (): string => join(folder, `artifacts-${++artifactDirectories}`);
-
-/** The root seeds of the seeds `seedsOf` makes from `seed` for `actorCount` actors: so a test names its session by one number. */
-const rootSeedsFrom = ({ seed, actorCount }: { readonly seed: number; readonly actorCount: number }): ReadonlyArray<number> => rootSeedsOf(seedsOf({ seed, actorCount }));
 
 /** What `effect` gives, once it is done: starting an artifact makes its tables, which is not synchronous. */
 const later = <Value, Failure>(effect: Effect.Effect<Value, Failure>): Promise<Value> => Effect.runPromise(effect);
@@ -119,14 +103,14 @@ const failureLater = <Failure>(effect: Effect.Effect<unknown, Failure>): Promise
 /** What a failed Effect failed with, run now. */
 const failureOf = <Failure>(effect: Effect.Effect<unknown, Failure>): Failure => Effect.runSync(Effect.flip(effect));
 
-/** Starts a session of Pick Up, or of the tomaton of `startedFrom`, from the root seeds of `seed`, in an artifact directory of its own; gives what `startArtifact` gave. */
+/** Starts a session of Pick Up, or of the app in `startedFrom`, from the root seeds of `seed`, in an artifact directory of its own; gives what `startArtifact` gave. */
 const started = ({
 	seed = 1,
 	actors = ACTORS,
 	artifactDirectory = newArtifactDirectory(),
-	startedFrom = jsonDirectory,
+	startedFrom = appDirectory,
 }: { readonly seed?: number; readonly actors?: ReadonlyArray<GivenActor>; readonly artifactDirectory?: string; readonly startedFrom?: string } = {}) =>
-	later(startArtifact({ jsonDirectory: startedFrom, actors, rootSeeds: rootSeedsFrom({ seed, actorCount: actors.length }), artifactDirectory }));
+	later(startArtifact({ appDirectory: startedFrom, actors, rootSeeds: rootSeedsFrom({ seed, actorCount: actors.length }), artifactDirectory }));
 
 /** The record of an artifact's session so far, read from its file by a session opened afresh, as another process reads it. */
 const recordOf = (artifact: Artifact): SessionRecord => Effect.runSync(openArtifactSession({ artifact }).pipe(Effect.flatMap(({ service }) => service.readRecord())));
@@ -141,23 +125,9 @@ const fileOf = ({ artifact, file }: { readonly artifact: Artifact; readonly file
 const sendAfresh = ({ artifact, action, actorIndex = 0, scene }: { readonly artifact: Artifact; readonly action: TomatonAction; readonly actorIndex?: number; readonly scene?: number }) =>
 	openArtifactSession({ artifact }).pipe(Effect.flatMap((session) => sendArtifactAction({ session, actorIndex, action, ...(scene === undefined ? {} : { scene }) })));
 
-/**
- * The record, as JSON Lines, of the same session proceeded straight through
- * with `@tomatonapp/tomaton-v1`: actor 0, a person, sends `actions`, one after another,
- * and the others are the agent. When they end the session, the record ends with
- * the `secret` line, as whoever keeps a session adds it.
- */
-const proceededStraightThrough = ({ seed, actions, actors = ACTORS }: { readonly seed: number; readonly actions: ReadonlyArray<TomatonAction>; readonly actors?: ReadonlyArray<GivenActor> }): string =>
-	Effect.runSync(
-		Effect.gen(function* () {
-			const tomaton = yield* readTomaton(pickUp());
-			const agent = yield* readAgent({ tomaton, input: taker() });
-			const seeds = seedsOf({ seed, actorCount: actors.length });
-			const personActions = actions.map((action): ActorAction => ({ actorIndex: 0, action }));
-			const { sequencer, recorder } = proceededInMemory({ tomaton, agents: actors.map((actor) => (actor.type === 'agent' ? agent : undefined)), seeds, personActions });
-			return toJsonLines([...recorder.record, ...(sequencer.isOver ? [secretLineOf(seeds)] : [])]);
-		}).pipe(Effect.orDie),
-	);
+/** The record, as JSON Lines, of the same session proceeded straight through: actor 0, when a person, sends `actions`, one after another. */
+const proceededStraightThrough = ({ seed, actions, actors = ACTORS }: { readonly seed: number; readonly actions: ReadonlyArray<TomatonAction>; readonly actors?: ReadonlyArray<GivenActor> }): Promise<string> =>
+	recordStraightThrough({ app: pickUp(), agentNumbers: actors.map((actor) => (actor.type === 'agent' ? Number(actor.id) : undefined)), seed, actions });
 
 describe('DEFAULT_ARTIFACT_DIRECTORY', () => {
 	it('is `artifacts/` of the folder the command runs in, wherever the devkit is installed', () => {
@@ -174,15 +144,15 @@ describe('startArtifact', () => {
 		expect(Effect.runSync(session.service.readSceneStanding())).toEqual({ scene: 1, isOver: false, activeActors: [0], isSceneReady: false, actorsYetToSubmit: [0] });
 	});
 
-	it('keeps two files: artifact.json, the JSON directory as an absolute path and each actor as given, and room.sqlite, the session', async () => {
-		const { artifact } = await later(startArtifact({ jsonDirectory: relative(process.cwd(), jsonDirectory), actors: ACTORS, rootSeeds: rootSeedsFrom({ seed: 7, actorCount: 2 }), artifactDirectory: newArtifactDirectory() }));
+	it('keeps two files: artifact.json, the folder of the app as an absolute path and each actor as given, and room.sqlite, the session', async () => {
+		const { artifact } = await later(startArtifact({ appDirectory: relative(process.cwd(), appDirectory), actors: ACTORS, rootSeeds: rootSeedsFrom({ seed: 7, actorCount: 2 }), artifactDirectory: newArtifactDirectory() }));
 		expect(readdirSync(artifact.directory).sort()).toEqual(['artifact.json', 'room.sqlite']);
-		expect(JSON.parse(fileOf({ artifact, file: 'artifact.json' }))).toEqual({ jsonDirectory, actors: ACTORS });
+		expect(JSON.parse(fileOf({ artifact, file: 'artifact.json' }))).toEqual({ appDirectory, actors: ACTORS });
 	});
 
 	it('keeps the record so far, which is the record of the same session proceeded straight through', async () => {
 		const { artifact } = await started();
-		expect(toJsonLines(recordOf(artifact))).toBe(proceededStraightThrough({ seed: 1, actions: [] }));
+		expect(toJsonLines(recordOf(artifact))).toBe(await proceededStraightThrough({ seed: 1, actions: [] }));
 	});
 
 	it('gives each new room a room id of its own, which sorts after those of the rooms opened before it', async () => {
@@ -196,59 +166,60 @@ describe('startArtifact', () => {
 		expect(readdirSync(join(artifactDirectory, APP_ID)).sort()).toEqual(roomIds);
 	});
 
-	it('keeps the room in the folder of the app id given, whatever the JSON directory is called, as the devkit gives the folder of its rooms', async () => {
+	it('keeps the room in the folder of the app id given, whatever the app\'s folder is called, as the devkit gives the folder of its rooms', async () => {
 		const artifactDirectory = newArtifactDirectory();
-		const { artifact } = await later(startArtifact({ jsonDirectory, actors: ACTORS, rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 2 }), artifactDirectory, appId: 'another-app' }));
+		const { artifact } = await later(startArtifact({ appDirectory, actors: ACTORS, rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 2 }), artifactDirectory, appId: 'another-app' }));
 		expect([artifact.appId, artifact.directory]).toEqual(['another-app', join(artifactDirectory, 'another-app', artifact.roomId)]);
 	});
 
 	it('refuses an app id given that is not a plain file name, and writes nothing', async () => {
 		const artifactDirectory = newArtifactDirectory();
-		const failed = await failureLater(startArtifact({ jsonDirectory, actors: ACTORS, artifactDirectory, appId: '../elsewhere' }));
+		const failed = await failureLater(startArtifact({ appDirectory, actors: ACTORS, artifactDirectory, appId: '../elsewhere' }));
 		expect([failed._tag, existsSync(artifactDirectory)]).toEqual(['NoAppId', false]);
 	});
 
-	it('writes nothing when the JSON directory gives no app id, and fails saying so', async () => {
+	it('writes nothing when the folder gives no app id, and fails saying so', async () => {
 		const artifactDirectory = newArtifactDirectory();
-		const failed = await failureLater(startArtifact({ jsonDirectory: '/', actors: ACTORS, artifactDirectory }));
+		const failed = await failureLater(startArtifact({ appDirectory: '/', actors: ACTORS, artifactDirectory }));
 		expect([failed._tag, existsSync(artifactDirectory)]).toEqual(['NoAppId', false]);
 	});
 
-	it('keeps no room when the tomaton does not take that many actors, and fails as the tomaton refuses', async () => {
+	it.each([
+		['fewer', 1],
+		['more', 5],
+	])('writes nothing when there are %s actors than the app takes', async (_label, actorCount) => {
 		const artifactDirectory = newArtifactDirectory();
-		const failed = await failureLater(startArtifact({ jsonDirectory, actors: [PERSON], artifactDirectory }));
-		expect([failed._tag, readdirSync(join(artifactDirectory, APP_ID))]).toEqual(['Refused', []]);
+		const failed = await failureLater(startArtifact({ appDirectory, actors: Array.from({ length: actorCount }, () => PERSON), artifactDirectory }));
+		expect([failed, existsSync(artifactDirectory)]).toEqual([new ActorCountRefused({ actorCount, fewest: 2, most: 4 }), false]);
 	});
 
-	it('names the file of an agent that cannot be read, and writes nothing', async () => {
+	it('writes nothing when the app has no agent of a number, and when its rules are not valid, naming the file', async () => {
 		const artifactDirectory = newArtifactDirectory();
-		const failed = await failureLater(startArtifact({ jsonDirectory, actors: [PERSON, TAKES_AGENT, { type: 'agent', id: 'nobody' }], artifactDirectory }));
-		expect([failed._tag === 'Unreadable' && failed.file, existsSync(artifactDirectory)]).toEqual([join(jsonDirectory, 'agents', 'nobody.json'), false]);
-	});
-
-	it('names the file of an agent that is not an agent, and keeps no room', async () => {
-		const artifactDirectory = newArtifactDirectory();
-		const failed = await failureLater(startArtifact({ jsonDirectory, actors: [PERSON, TAKES_AGENT, { type: 'agent', id: INVALID }], artifactDirectory }));
-		expect([failed._tag === 'InvalidAgentFile' && failed.file, readdirSync(join(artifactDirectory, APP_ID))]).toEqual([join(jsonDirectory, 'agents', `${INVALID}.json`), []]);
+		const app = pickUp();
+		app.main.extractors.isOver.expression = '1';
+		const invalidDirectory = writeRules({ appId: 'invalid', app });
+		expect(await failureLater(startArtifact({ appDirectory, actors: [PERSON, { type: 'agent', id: '2' }], artifactDirectory }))).toEqual(new NoSuchAgent({ id: '2', agentCount: 2 }));
+		expect(await failureLater(startArtifact({ appDirectory: invalidDirectory, actors: ACTORS, artifactDirectory }))).toMatchObject({ _tag: 'InvalidApp', file: 'schema/main.json' });
+		expect(existsSync(artifactDirectory)).toBe(false);
 	});
 
 	it('keeps the room under the room id given, and refuses one that is not a room id, writing nothing', async () => {
 		const artifactDirectory = newArtifactDirectory();
-		const { artifact } = await later(startArtifact({ jsonDirectory, actors: ACTORS, artifactDirectory, roomId: NO_ROOM_ID }));
-		const failed = await failureLater(startArtifact({ jsonDirectory, actors: ACTORS, artifactDirectory, roomId: '../elsewhere' }));
+		const { artifact } = await later(startArtifact({ appDirectory, actors: ACTORS, artifactDirectory, roomId: NO_ROOM_ID }));
+		const failed = await failureLater(startArtifact({ appDirectory, actors: ACTORS, artifactDirectory, roomId: '../elsewhere' }));
 		expect([artifact.directory, failed._tag, readdirSync(join(artifactDirectory, APP_ID))]).toEqual([join(artifactDirectory, APP_ID, NO_ROOM_ID), 'NotARoomId', [NO_ROOM_ID]]);
 	});
 
 	it('keeps no room when the start takes longer than a scene may, and says so', async () => {
 		const artifactDirectory = newArtifactDirectory();
 		const failed = await failureLater(
-			startArtifact({ jsonDirectory: goingRoundDirectory, actors: AGENTS_ONLY, artifactDirectory, timeLimits: { millisecondsForScene: 100, millisecondsForAgentQuestion: 100 } }),
+			startArtifact({ appDirectory: goingRoundDirectory, actors: AGENTS_ONLY, artifactDirectory, timeLimits: { millisecondsForScene: 100, millisecondsForAgentQuestion: 100 } }),
 		);
 		expect([messageOfFailure(failed), readdirSync(join(artifactDirectory, GOING_ROUND_ID))]).toEqual(['the start of the session took more than 0.1 seconds', []]);
 	});
 
 	it('keeps the artifact all the same when the agents fail, with what was applied before, and gives the scene report that says the session failed', async () => {
-		const { artifact, session, sceneReports } = await started({ actors: [BROKEN_AGENT, BROKEN_AGENT, BROKEN_AGENT] });
+		const { artifact, session, sceneReports } = await started({ actors: [TAKES_AGENT, FAILS_AGENT, TAKES_AGENT] });
 		expect(sceneReports.at(-1)?.failure).toMatchObject({ type: 'actor', actorIndex: 1 });
 		expect([Effect.runSync(session.service.isOver()), lineTypesOf(artifact)]).toEqual([true, ['start', 'scene', 'failed', 'secret']]);
 	});
@@ -259,13 +230,13 @@ describe('the seeds of a session', () => {
 		const { artifact } = await started({ seed: 4 });
 		await later(sendAfresh({ artifact, action: FIRST_TAKE }));
 		expect(lineTypesOf(artifact)).toEqual(['start', 'scene', 'scene']);
-		expect(Object.keys(JSON.parse(fileOf({ artifact, file: 'artifact.json' })))).toEqual(['jsonDirectory', 'actors']);
+		expect(Object.keys(JSON.parse(fileOf({ artifact, file: 'artifact.json' })))).toEqual(['appDirectory', 'actors']);
 	});
 
 	it('are each drawn on its own when no root seeds are given: four numbers each, made from no one number, and drawn again for every room', async () => {
 		const artifactDirectory = newArtifactDirectory();
 		const seedsOfRoom = async (): Promise<Seeds | undefined> => {
-			const { artifact } = await later(startArtifact({ jsonDirectory, actors: AGENTS_ONLY, artifactDirectory }));
+			const { artifact } = await later(startArtifact({ appDirectory, actors: AGENTS_ONLY, artifactDirectory }));
 			const secret = recordOf(artifact).at(-1);
 			return secret?.type === 'secret' ? secret : undefined;
 		};
@@ -281,7 +252,7 @@ describe('the seeds of a session', () => {
 		await later(sendAfresh({ artifact, action: LAST_TAKE }));
 		const record = recordOf(artifact);
 		expect(record.slice(-2).map((line) => line.type)).toEqual(['end', 'secret']);
-		expect(record.at(-1)).toEqual(secretLineOf(seedsOf({ seed: 4, actorCount: 2 })));
+		expect(record.at(-1)).toEqual(secretLineFrom({ seed: 4, actorCount: 2 }));
 	});
 
 	it('are added once only: an action sent after the session is over is refused, for whatever scene, and adds no line', async () => {
@@ -297,28 +268,28 @@ describe('the seeds of a session', () => {
 	it('are added after the end by startArtifact, when the agents take the session to its end', async () => {
 		const { artifact } = await started({ seed: 6, actors: AGENTS_ONLY });
 		expect(lineTypesOf(artifact).slice(-2)).toEqual(['end', 'secret']);
-		expect(recordOf(artifact).filter((line) => line.type === 'secret')).toEqual([secretLineOf(seedsOf({ seed: 6, actorCount: 3 }))]);
+		expect(recordOf(artifact).filter((line) => line.type === 'secret')).toEqual([secretLineFrom({ seed: 6, actorCount: 3 })]);
 	});
 
 	it('are cut from the root seeds given, in order, so that root seeds read back from a secret line give the same session again', async () => {
 		const ended = await started({ seed: 6, actors: AGENTS_ONLY });
 		const secret = recordOf(ended.artifact).at(-1);
 		const rootSeeds = secret?.type === 'secret' ? rootSeedsOf(secret) : [];
-		const { artifact } = await later(startArtifact({ jsonDirectory, actors: AGENTS_ONLY, rootSeeds, artifactDirectory: newArtifactDirectory() }));
+		const { artifact } = await later(startArtifact({ appDirectory, actors: AGENTS_ONLY, rootSeeds, artifactDirectory: newArtifactDirectory() }));
 		expect(recordOf(artifact)).toEqual(recordOf(ended.artifact));
-		expect(toJsonLines(recordOf(artifact))).toBe(proceededStraightThrough({ seed: 6, actions: [], actors: AGENTS_ONLY }));
+		expect(toJsonLines(recordOf(artifact))).toBe(await proceededStraightThrough({ seed: 6, actions: [], actors: AGENTS_ONLY }));
 	});
 
 	it('refuse root seeds that are not four for each seed of the session, and nothing is written', async () => {
 		const artifactDirectory = newArtifactDirectory();
-		const failed = await failureLater(startArtifact({ jsonDirectory, actors: ACTORS, rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 3 }), artifactDirectory }));
+		const failed = await failureLater(startArtifact({ appDirectory, actors: ACTORS, rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 3 }), artifactDirectory }));
 		expect(messageOfFailure(failed)).toBe('refused: a session of 2 actors has 4 seeds of 4 numbers, so 16 root seeds, and 20 were given');
 		expect(existsSync(artifactDirectory)).toBe(false);
 	});
 
 	it('are added after the failure when the agents fail: a session that failed is over', async () => {
-		const { artifact } = await started({ seed: 2, actors: [BROKEN_AGENT, BROKEN_AGENT, BROKEN_AGENT] });
-		expect(recordOf(artifact).at(-1)).toEqual(secretLineOf(seedsOf({ seed: 2, actorCount: 3 })));
+		const { artifact } = await started({ seed: 2, actors: [TAKES_AGENT, FAILS_AGENT, TAKES_AGENT] });
+		expect(recordOf(artifact).at(-1)).toEqual(secretLineFrom({ seed: 2, actorCount: 3 }));
 	});
 });
 
@@ -329,14 +300,14 @@ describe('sendArtifactAction', () => {
 		expect([submitted.isSceneReady, submitted.sceneReports.length, submitted.liveSessions]).toEqual([true, 2, []]);
 		expect(Effect.runSync(session.service.readSceneStanding())).toMatchObject({ scene: 3, actorsYetToSubmit: [0] });
 		Effect.runSync(sendArtifactAction({ session, actorIndex: 0, scene: 3, action: LAST_TAKE }));
-		expect(toJsonLines(recordOf(artifact))).toBe(proceededStraightThrough({ seed: 4, actions: [FIRST_TAKE, LAST_TAKE] }));
+		expect(toJsonLines(recordOf(artifact))).toBe(await proceededStraightThrough({ seed: 4, actions: [FIRST_TAKE, LAST_TAKE] }));
 	});
 
 	it('keeps the same session when it is opened afresh for every action, as the command line opens it', async () => {
 		const { artifact } = await started({ seed: 5 });
 		await later(sendAfresh({ artifact, action: FIRST_TAKE }));
 		await later(sendAfresh({ artifact, action: LAST_TAKE }));
-		expect(toJsonLines(recordOf(artifact))).toBe(proceededStraightThrough({ seed: 5, actions: [FIRST_TAKE, LAST_TAKE] }));
+		expect(toJsonLines(recordOf(artifact))).toBe(await proceededStraightThrough({ seed: 5, actions: [FIRST_TAKE, LAST_TAKE] }));
 	});
 
 	it('gives the live session of each listener in the scene report of each scene performed, with the views it brought', async () => {
@@ -416,9 +387,9 @@ describe('openArtifactSession', () => {
 });
 
 describe('readArtifactStart', () => {
-	it('reads who takes part and where the tomaton was read from', async () => {
+	it('reads who takes part and where the app was read from', async () => {
 		const { artifact } = await started();
-		expect(Effect.runSync(readArtifactStart(artifact))).toEqual({ jsonDirectory, actors: ACTORS });
+		expect(Effect.runSync(readArtifactStart(artifact))).toEqual({ appDirectory, actors: ACTORS });
 	});
 
 	it('is nothing for an artifact made before artifact.json was written', async () => {
@@ -437,21 +408,20 @@ describe('readArtifactStart', () => {
 describe('personNameOf and actorNamesOf', () => {
 	it('name a person and an agent by their actor number, counted from 1', () => {
 		expect(personNameOf(0)).toBe('Actor 1');
-		expect(actorNamesOf([TAKES_AGENT, PERSON, BROKEN_AGENT])).toEqual(['Agent 1', 'Actor 2', 'Agent 3']);
+		expect(actorNamesOf([TAKES_AGENT, PERSON, FAILS_AGENT])).toEqual(['Agent 1', 'Actor 2', 'Agent 3']);
 	});
 });
 
 describe('requireAppId', () => {
 	it.each([
-		['the name of the folder a JSON directory named schema is in', '/home/a/apps/some-app/schema', 'some-app'],
-		['the same, written with a slash at its end', '/home/a/apps/some-app/schema/', 'some-app'],
-		["the JSON directory's own name when it is not named schema", '/tmp/series/plain-pick-up', 'plain-pick-up'],
+		["the name of the app's folder", '/home/a/apps/some-app', 'some-app'],
+		['the same, written with a slash at its end', '/home/a/apps/some-app/', 'some-app'],
 	])('is %s', (_label, given, appId) => {
 		expect(Effect.runSync(requireAppId(given))).toBe(appId);
 	});
 
-	it.each(['/', '/schema'])('fails for %s, which gives no name a folder could have', (given) => {
-		expect(failureOf(requireAppId(given))).toMatchObject({ _tag: 'NoAppId', jsonDirectory: given });
+	it('fails for /, which gives no name a folder could have', () => {
+		expect(failureOf(requireAppId('/'))).toMatchObject({ _tag: 'NoAppId', appDirectory: '/' });
 	});
 });
 
@@ -549,29 +519,32 @@ describe('messageOfFailure', () => {
 	});
 
 	it('names the file that cannot be read, and why', () => {
-		expect(messageOfFailure(new Unreadable({ file: 'a/tomaton.json', reason: 'no such file' }))).toBe('a/tomaton.json: cannot be read (no such file)');
+		expect(messageOfFailure(new Unreadable({ file: 'a/artifact.json', reason: 'no such file' }))).toBe('a/artifact.json: cannot be read (no such file)');
 	});
 
 	it("says what the session service refused, in the refusal's own words", () => {
 		expect(messageOfFailure(new ActionRefused({ reason: 'not_active', message: 'actor 2 is not active now' }))).toBe('refused: actor 2 is not active now');
 	});
 
-	it("refuses a person's action sent as an agent actor, and names the actor whose agent the room keeps is invalid", () => {
+	it("refuses a person's action sent as an agent actor, and says what an app takes and has, when it is asked for more", () => {
 		expect(messageOfFailure(new NotAPerson({ actorIndex: 1 }))).toBe('refused: actor 1 is an agent, which sends its own actions');
-		expect(messageOfFailure(new InvalidAgentOfActor({ actorIndex: 2, reasons: [{ path: 'mainFunction', message: 'no states' }] }))).toBe('the agent of actor 2 is invalid\n  mainFunction: no states');
+		expect(messageOfFailure(new ActorCountRefused({ actorCount: 5, fewest: 2, most: 4 }))).toBe('refused: this app takes 2 to 4 actors, not 5');
+		expect(messageOfFailure(new ActorCountRefused({ actorCount: 5, fewest: 2, most: 2 }))).toBe('refused: this app takes 2 actors, not 5');
+		expect(messageOfFailure(new NoSuchAgent({ id: '2', agentCount: 2 }))).toBe('refused: this app has no agent 2: its agents are numbered from 0 to 1');
 	});
 
 	it("says that the room's database could not be made, or holds what is not kept there", () => {
 		expect(messageOfFailure(new MigrationFailed({ message: 'disk full' }))).toBe("the room's room.sqlite could not be made: disk full");
 		expect(messageOfFailure(new UnfitStoredSession({ table: 'session_standing', message: 'no row' }))).toBe("the room's room.sqlite holds in session_standing what is not kept there: no row");
+		expect(messageOfFailure(new InvalidTomaton({ mistakes: [{ path: 'states', message: 'is missing' }] }))).toBe("the room's room.sqlite holds what no tomaton can be made of\n  states: is missing");
 	});
 });
 
 describe('messageOfSessionFailure', () => {
 	it("says why a session failed: the tomaton's rules, an actor's agent, or the scene limit", () => {
-		expect(messageOfSessionFailure({ type: 'tomaton', path: '/mainFunction', message: 'no' })).toBe('the tomaton failed at /mainFunction: no');
+		expect(messageOfSessionFailure({ type: 'tomaton', path: 'main.states.start', message: 'no' })).toBe('the tomaton failed at main.states.start: no');
 		expect(messageOfSessionFailure({ type: 'tomaton', path: '', message: 'the scene took more than 3 seconds' })).toBe('the tomaton failed: the scene took more than 3 seconds');
-		expect(messageOfSessionFailure({ type: 'actor', actorIndex: 2, path: '/mainFunction/states/a', message: 'no' })).toBe('the agent of actor 2 failed at /mainFunction/states/a: no');
+		expect(messageOfSessionFailure({ type: 'actor', actorIndex: 2, path: 'states.start', message: 'no' })).toBe('the agent of actor 2 failed at states.start: no');
 		expect(messageOfSessionFailure({ type: 'actor', actorIndex: 2, path: '', message: 'no' })).toBe('the agent of actor 2 failed: no');
 		expect(messageOfSessionFailure({ type: 'scene_limit', sceneLimit: 9 })).toBe('the session reached its limit of 9 scenes');
 	});

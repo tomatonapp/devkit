@@ -6,7 +6,7 @@ import { firstShownOf, listedRoomOf, namesOfActors, personIndicesOf, roomActorsO
 
 const ACTORS = [{ type: 'agent', id: '1' }, { type: 'person' }, { type: 'agent', id: 'unnamed' }] as const;
 const AGENTS = [
-	{ id: '0', name: 'Takes the most' },
+	{ id: '0', name: 'Takes one' },
 	{ id: '1', name: 'Careful' },
 ];
 
@@ -45,7 +45,7 @@ describe('listedRoomOf', () => {
 	const artifact = { appId: 'pick-up', roomId: '017f22e2-79b0-7cc3-98c4-dc0c0c07398f', directory: '/rooms/pick-up/017f22e2-79b0-7cc3-98c4-dc0c0c07398f' };
 
 	it('names who takes part, and which of them are people', () => {
-		expect(listedRoomOf({ listed: { artifact, start: { jsonDirectory: '/app/schema', actors: ACTORS } }, agents: AGENTS })).toEqual({
+		expect(listedRoomOf({ listed: { artifact, start: { appDirectory: '/app', actors: ACTORS } }, agents: AGENTS })).toEqual({
 			roomId: artifact.roomId,
 			actors: [
 				{ name: 'Careful', isPerson: false },

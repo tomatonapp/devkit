@@ -101,10 +101,10 @@ describe('what it refuses', () => {
 		expect(run('nothing-here')).toEqual({ exitCode: 1, err: 'there is no app called "nothing-here"\n' });
 	});
 
-	it('a folder with no manifest.json, saying it is not an app yet and how its tomaton is run from the command line, ending with 1', () => {
+	it('a folder with no manifest.json, saying it is not an app yet and what it needs to be run from the command line, ending with 1', () => {
 		expect(run('unwritten')).toEqual({
 			exitCode: 1,
-			err: "unwritten is not an app yet (tomaton-apps/2026/02/unwritten/manifest.json is missing), so the devkit cannot serve it: an app's folder is laid out as tomaton-app/README.md says. A session among its agents can be proceeded from the command line with npm run tomaton:start -- tomaton-apps/2026/02/unwritten/schema <agent id>... [--seed <root seeds>]\n",
+			err: "unwritten is not an app yet (tomaton-apps/2026/02/unwritten/manifest.json is missing), so the devkit cannot serve it: an app's folder is laid out as the README of @tomatonapp/tomaton-app says. Once it has its manifest.json and its schema/, a session among its agents can be proceeded from the command line with npm run tomaton:start -- tomaton-apps/2026/02/unwritten <agent number>... [--seed <root seeds>]\n",
 		});
 	});
 

@@ -1,6 +1,6 @@
 /**
  * What the devkit's source depends on: it keeps a session with
- * `@tomatonapp/session-service`, and imports nothing of `@tomatonapp/tomaton-v1` itself;
+ * `@tomatonapp/session-service`, and imports nothing of `@tomatonapp/tomaton` itself;
  * and what each part of it may import (`index.ts`, "Reading order"):
  * `shared/`, what the server writes and the pages read, imports nothing of
  * Node's or of the browser's; `pages/`, the browser's code, nothing of Node's
@@ -20,8 +20,8 @@ import { isLinkedPackage } from './linked_packages.ts';
 
 const SOURCE_FOLDER = fileURLToPath(new URL('..', import.meta.url));
 
-/** Whether a source text imports from `@tomatonapp/tomaton-v1` (and not from another package, such as `@tomatonapp/tomaton-app`). */
-const isImportingFromTomaton = (text: string): boolean => /(?:\bfrom|\bimport)\s*\(?\s*['"]@tomatonapp\/tomaton-v1(?:\/[^'"]*)?['"]/.test(text);
+/** Whether a source text imports from `@tomatonapp/tomaton` (and not from another package, such as `@tomatonapp/tomaton-app`). */
+const isImportingFromTomaton = (text: string): boolean => /(?:\bfrom|\bimport)\s*\(?\s*['"]@tomatonapp\/tomaton(?:\/[^'"]*)?['"]/.test(text);
 
 /** Every source file of the devkit, by its path from `src/`; the `test` folders, which hold the tests and their helpers, are left out. */
 const sourceFilesIn = (folder: string): ReadonlyArray<string> =>
@@ -112,7 +112,7 @@ const isOfBrowserOrVite = (specifier: string): boolean =>
 	['react', 'react-dom', 'vite'].some((name) => isOfPackage({ specifier, name })) || specifier.startsWith('@tanstack/') || specifier.startsWith('@astryxdesign/');
 
 describe('the devkit', () => {
-	it('imports nothing of @tomatonapp/tomaton-v1 outside its tests: a session is kept with @tomatonapp/session-service, which exports again what its interface mentions', () => {
+	it('imports nothing of @tomatonapp/tomaton outside its tests: a session is kept with @tomatonapp/session-service, which exports again what its interface mentions', () => {
 		const files = sourceFilesIn(SOURCE_FOLDER);
 		expect(files).toContain(join('artifacts', 'artifacts.ts'));
 		expect(files.filter((file) => isImportingFromTomaton(readFileSync(join(SOURCE_FOLDER, file), 'utf8')))).toEqual([]);
@@ -124,13 +124,13 @@ describe('the devkit', () => {
 		expect(importsOf(readFileSync(join(SOURCE_FOLDER, '..', reader), 'utf8')).map(({ specifier }) => specifier)).toEqual(['mdast', 'remark-gfm', 'remark-parse', 'unified', 'mdast']);
 	});
 
-	it('has @tomatonapp/tomaton-v1 among its devDependencies alone, since its source imports nothing of it', () => {
-		expect(Object.keys(packageJson.dependencies)).not.toContain('@tomatonapp/tomaton-v1');
-		expect(Object.keys(packageJson.devDependencies)).toContain('@tomatonapp/tomaton-v1');
+	it('takes an app from @tomatonapp/tomaton-app and a session from @tomatonapp/session-service, and depends on neither @tomatonapp/tomaton nor a first version', () => {
+		const ours = Object.keys({ ...packageJson.dependencies, ...packageJson.devDependencies }).filter((name) => name.startsWith('@tomatonapp/'));
+		expect(ours).toEqual(['@tomatonapp/session-controller', '@tomatonapp/session-service', '@tomatonapp/tomaton-app']);
 	});
 
-	it('tells the two packages apart: an import of @tomatonapp/tomaton-app or @tomatonapp/session-service is not one of @tomatonapp/tomaton-v1', () => {
-		const imports = ["import { readApp } from '@tomatonapp/tomaton-app';", "import { AUDIENCE } from '@tomatonapp/session-service';", "import { readTomaton } from '@tomatonapp/tomaton-v1';"];
+	it('tells the two packages apart: an import of @tomatonapp/tomaton-app or @tomatonapp/session-service is not one of @tomatonapp/tomaton', () => {
+		const imports = ["import { readManifest } from '@tomatonapp/tomaton-app';", "import { AUDIENCE } from '@tomatonapp/session-service';", "import { makeTomaton } from '@tomatonapp/tomaton';"];
 		expect(imports.map(isImportingFromTomaton)).toEqual([false, false, true]);
 	});
 });
@@ -151,7 +151,7 @@ describe('the package', () => {
 		expect(packageJson).not.toHaveProperty('files');
 	});
 
-	it("has the commands of the repository the packages are developed in, under the same names: its own run their sources, and the others the programs of tomaton and tomaton-app", () => {
+	it("has the commands of the repository the packages are developed in, under the same names: its own run their sources, and the others the programs of tomaton-app", () => {
 		const ownCommands = {
 			devkit: 'node src/cli/devkit.ts',
 			'tomaton-apps:run': 'node src/cli/run_app.ts',
@@ -165,7 +165,6 @@ describe('the package', () => {
 			'tomaton-apps:build': 'tomaton-app-build',
 			'tomaton-apps:typecheck': 'tomaton-app-typecheck',
 			'tomaton-apps:test': 'vitest run --config vitest.apps.config.ts',
-			'tomaton:validate': 'tomaton-validate',
 			'tomaton-app:validate': 'tomaton-app-validate',
 			'tomaton-app:types': 'tomaton-app-types',
 		});
@@ -191,8 +190,6 @@ describe('the package', () => {
 			'@tomatonapp/session-controller',
 			'@tomatonapp/session-controller/messages',
 			'@tomatonapp/session-controller/live-session-message',
-			'@tomatonapp/tomaton-v1',
-			'@tomatonapp/tomaton-v1/test',
 		];
 		for (const entry of entries) {
 			const file = fileURLToPath(import.meta.resolve(entry));

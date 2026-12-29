@@ -1,7 +1,7 @@
 /**
  * Artifacts: what the devkit keeps of one room on this computer. An artifact
  * is the directory `<app id>/<room id>` in the artifact directory, holding
- * `artifact.json`, who takes part and where the tomaton was read from, and
+ * `artifact.json`, who takes part and where the app was read from, and
  * `room.sqlite`, the session and its agent actors, in the session service's
  * tables.
  *
@@ -18,7 +18,6 @@ import {
 	type TomatonAction,
 	type TomatonFailed,
 	type InvalidTomaton,
-	type InvalidReason,
 	independentSeedsOf,
 	inTransaction,
 	type LiveSession,
@@ -35,9 +34,10 @@ import {
 	type UnfitStoredSession,
 } from '@tomatonapp/session-service';
 import { sessionDatabaseAt, openSessionDatabase } from '@tomatonapp/session-service/node';
+import { type InvalidApp, messageOfInvalidApp } from '@tomatonapp/tomaton-app';
+import type { UnreadableDirectory } from '@tomatonapp/tomaton-app/directory';
 import { Clock, Data, Effect, Schema } from 'effect';
 import {
-	InvalidAgentOfActor,
 	type SessionInDatabase,
 	openSessionInDatabase,
 	proceedSession,
@@ -47,19 +47,14 @@ import {
 	type TimeLimits,
 } from '../session_in_database.ts';
 import { isRoomId, ROOM_ID_RANDOM_BYTES, roomIdOf } from './room_id.ts';
+import { type ActorCountRefused, type NoSuchAgent, readSessionFiles, type SessionFiles } from './session_files.ts';
 
 export { isRoomId } from './room_id.ts';
 
 /** The artifact directory when the caller names none: `artifacts/` of the folder the command runs in, which `npm run` makes the folder of the `package.json` it runs from, here the root of the repository, which git ignores there. */
 export const DEFAULT_ARTIFACT_DIRECTORY = join(process.cwd(), 'artifacts');
 
-/** What a tomaton's JSON directory is named in the app's folder: the app id of a JSON directory of that name is the name of the folder it is in. */
-export const SCHEMA_DIRECTORY = 'schema';
-/** The file of a JSON directory that holds the tomaton. */
-export const TOMATON_FILE = 'tomaton.json';
-/** The directory of a JSON directory that holds the agents. */
-export const AGENT_DIRECTORY = 'agents';
-/** The file of an artifact that says who takes part and where the tomaton was read from. */
+/** The file of an artifact that says who takes part and where the app was read from. */
 export const START_FILE = 'artifact.json';
 /** The file of an artifact that holds its session. */
 export const ROOM_DATABASE_FILE = 'room.sqlite';
@@ -70,8 +65,6 @@ export class NotAPerson extends Data.TaggedError('NotAPerson')<{ readonly actorI
 export class Unreadable extends Data.TaggedError('Unreadable')<{ readonly file: string; readonly reason: string }> {}
 /** A file or a directory could not be written. */
 export class Unwritable extends Data.TaggedError('Unwritable')<{ readonly file: string; readonly reason: string }> {}
-/** An agent file is not a valid agent for the tomaton; each reason says where in the agent's JSON it is. */
-export class InvalidAgentFile extends Data.TaggedError('InvalidAgentFile')<{ readonly file: string; readonly reasons: ReadonlyArray<InvalidReason> }> {}
 /** An artifact's `artifact.json` does not say who takes part. */
 export class InvalidStartFile extends Data.TaggedError('InvalidStartFile')<{ readonly file: string; readonly reason: string }> {}
 /** What was given as a room id is not one: not a UUID version 7 written in full, in lowercase. It is never joined to a path. */
@@ -80,17 +73,17 @@ export class NotARoomId extends Data.TaggedError('NotARoomId')<{ readonly writte
 export class NoSuchRoom extends Data.TaggedError('NoSuchRoom')<{ readonly roomId: string; readonly directory: string }> {}
 /** The artifact of the room id is in the folders of several apps of the artifact directory, so which is meant cannot be told. */
 export class RoomOfSeveralApps extends Data.TaggedError('RoomOfSeveralApps')<{ readonly roomId: string; readonly appIds: ReadonlyArray<string> }> {}
-/** A JSON directory gives no app id: the name it gives (`requireAppId`) is not a plain file name. */
-export class NoAppId extends Data.TaggedError('NoAppId')<{ readonly jsonDirectory: string }> {}
+/** An app's folder gives no app id: its name is not a plain file name. */
+export class NoAppId extends Data.TaggedError('NoAppId')<{ readonly appDirectory: string }> {}
 
-/** One actor of a session as it was given to start it: a person, or the id of an agent in the JSON directory (`agents/<id>.json`). */
+/** One actor of a session as it was given to start it: a person, or an agent by its id, which is its number in the app (`schema/agents/<n>/`). */
 const GivenActor = Schema.Union([Schema.Struct({ type: Schema.Literal('person') }), Schema.Struct({ type: Schema.Literal('agent'), id: Schema.String })]);
 export type GivenActor = typeof GivenActor.Type;
 
 /** What an artifact says about itself, in `artifact.json`, written once when the artifact is made: no name, no seed, and nothing of where its session stands, which are its database's. */
 export const ArtifactStart = Schema.Struct({
-	/** The JSON directory the tomaton and the agents were read from, as an absolute path. */
-	jsonDirectory: Schema.String,
+	/** The app's folder, which the tomaton and the agents were read from, as an absolute path. */
+	appDirectory: Schema.String,
 	/** Each actor as it was given, in actor order. */
 	actors: Schema.Array(GivenActor),
 });
@@ -124,7 +117,7 @@ const writeText = ({ file, text }: { readonly file: string; readonly text: strin
 /** A value as a JSON file is written here: with tabs, and a newline at the end. */
 export const toJsonText = (value: unknown): string => `${JSON.stringify(value, null, '\t')}\n`;
 
-/** Whether a word names a file in a directory and nothing more: it holds no path separator, and is not `.` or `..`. An agent's id must be one. */
+/** Whether a word names a file in a directory and nothing more: it holds no path separator, and is not `.` or `..`. An app id must be one. */
 export const isPlainFileName = (word: string): boolean => word !== '' && word !== '.' && word !== '..' && !word.includes('/') && !word.includes(sep);
 
 /** The name the devkit gives a person who takes part: `Actor <their actor number>`, counted from 1. */
@@ -141,36 +134,15 @@ const artifactOf = ({ artifactDirectory, appId, roomId }: { readonly artifactDir
 	directory: join(artifactDirectory, appId, roomId),
 });
 
-/** The app id a JSON directory gives, unchecked: the name of the folder it is in when it is named `schema`, and its own name otherwise. This is the one place the devkit knows how an app's folder is laid out. */
-const appIdOf = (jsonDirectory: string): string => {
-	const resolved = resolve(jsonDirectory);
-	return basename(resolved) === SCHEMA_DIRECTORY ? basename(dirname(resolved)) : basename(resolved);
-};
+/** `appId`, given for the app in `appDirectory`, as an app id. Fails when it is not a plain file name, before it is joined to any path. */
+const requirePlainAppId = ({ appId, appDirectory }: { readonly appId: string; readonly appDirectory: string }): Effect.Effect<string, NoAppId> =>
+	isPlainFileName(appId) ? Effect.succeed(appId) : Effect.fail(new NoAppId({ appDirectory }));
 
-/** The app id of the app read from `jsonDirectory`: the name of its app's folder, as `appIdOf` gives it. Fails when that is not a plain file name, as for a JSON directory at the root of the file system. */
-export const requireAppId = (jsonDirectory: string): Effect.Effect<string, NoAppId> => {
-	const appId = appIdOf(jsonDirectory);
-	return isPlainFileName(appId) ? Effect.succeed(appId) : Effect.fail(new NoAppId({ jsonDirectory }));
-};
-
-/** `appId`, given for an app read from `jsonDirectory`, as an app id. Fails as `requireAppId` does when it is not a plain file name, before it is joined to any path. */
-const requirePlainAppId = ({ appId, jsonDirectory }: { readonly appId: string; readonly jsonDirectory: string }): Effect.Effect<string, NoAppId> =>
-	isPlainFileName(appId) ? Effect.succeed(appId) : Effect.fail(new NoAppId({ jsonDirectory }));
+/** The app id of the app in `appDirectory`: the name of its folder. Fails when that is not a plain file name, as for the root of the file system. */
+export const requireAppId = (appDirectory: string): Effect.Effect<string, NoAppId> => requirePlainAppId({ appId: basename(resolve(appDirectory)), appDirectory });
 
 /** `written`, as a room id. Fails when it is not one, before it is joined to any path. */
 const requireRoomId = (written: string): Effect.Effect<string, NotARoomId> => (isRoomId(written) ? Effect.succeed(written) : Effect.fail(new NotARoomId({ written })));
-
-/** The file in the JSON directory that the agent of `id` is read from. */
-export const agentFileOfId = ({ jsonDirectory, id }: { readonly jsonDirectory: string; readonly id: string }): string => join(jsonDirectory, AGENT_DIRECTORY, `${id}.json`);
-
-/** The JSON of each actor's agent in actor order, none for a person, each agent file read once. */
-const readAgentInputs = ({ jsonDirectory, actors }: { readonly jsonDirectory: string; readonly actors: ReadonlyArray<GivenActor> }) => {
-	const ids = [...new Set(actors.flatMap((actor) => (actor.type === 'agent' ? [actor.id] : [])))];
-	return Effect.forEach(ids, (id) => readJson(agentFileOfId({ jsonDirectory, id })).pipe(Effect.map((input) => [id, input] as const))).pipe(
-		Effect.map((entries) => new Map(entries)),
-		Effect.map((inputs) => actors.map((actor) => (actor.type === 'agent' ? inputs.get(actor.id) : undefined))),
-	);
-};
 
 /** The room ids among the names in an app's folder: every name that is a room id, sorted, which is the order the rooms were opened in. */
 const roomIdsOf = (names: ReadonlyArray<string>): ReadonlyArray<string> => names.filter(isRoomId).sort();
@@ -265,32 +237,24 @@ export const openArtifactSession = ({ artifact, timeLimits }: { readonly artifac
 	}).pipe(Effect.flatMap((database) => resumeSessionInDatabase({ database, timeLimits })));
 };
 
-/** What starting the session of a new artifact fails with that names no file, named by the file it is about: the agent file of the actor's agent in the JSON directory, as it was given. */
-const toInvalidAgentFile = ({ jsonDirectory, actors, invalid }: { readonly jsonDirectory: string; readonly actors: ReadonlyArray<GivenActor>; readonly invalid: InvalidAgentOfActor }) => {
-	const actor = actors[invalid.actorIndex];
-	return actor?.type === 'agent' ? new InvalidAgentFile({ file: agentFileOfId({ jsonDirectory, id: actor.id }), reasons: invalid.reasons }) : invalid;
-};
-
 /** Writes the files of a new artifact, in a directory it makes where none may be, and starts its session there, held to `timeLimits` when they are given: `artifact.json`, then `room.sqlite` with its tables and the session started, in one transaction. */
 const writeStartedArtifact = Effect.fn(function* ({
 	artifact,
 	start,
-	tomatonInput,
-	agentInputs,
+	sessionFiles,
 	seeds,
 	timeLimits,
 }: {
 	readonly artifact: Artifact;
 	readonly start: ArtifactStart;
-	readonly tomatonInput: unknown;
-	readonly agentInputs: ReadonlyArray<unknown>;
+	readonly sessionFiles: SessionFiles;
 	readonly seeds: Seeds;
 	readonly timeLimits: TimeLimits | undefined;
 }) {
 	yield* makeArtifactDirectory(artifact);
 	yield* writeText({ file: join(artifact.directory, START_FILE), text: toJsonText(start) });
 	const database = yield* openSessionDatabase(join(artifact.directory, ROOM_DATABASE_FILE));
-	const { session, sceneReport } = yield* openSessionInDatabase({ database, tomatonInput, agentInputs, seeds, timeLimits });
+	const { session, sceneReport } = yield* openSessionInDatabase({ database, ...sessionFiles, seeds, timeLimits });
 	return { session, started: sceneReport };
 });
 
@@ -300,11 +264,11 @@ const writeStartedArtifact = Effect.fn(function* ({
  * agents take it, held to `timeLimits` when they are given. Gives the
  * artifact, its session, and each scene report: the start, then each scene
  * applied or the failure that ended the session, which is kept all the same.
- * When the session cannot be started, or its start took too long, nothing is
- * kept.
+ * Nothing is kept when the app's rules are not valid, it does not take so many
+ * actors, or the session cannot be started, or not in time.
  */
 export const startArtifact = Effect.fn('startArtifact')(function* ({
-	jsonDirectory,
+	appDirectory,
 	actors,
 	rootSeeds,
 	artifactDirectory,
@@ -312,30 +276,28 @@ export const startArtifact = Effect.fn('startArtifact')(function* ({
 	roomId: givenRoomId,
 	timeLimits,
 }: {
-	/** Holds `tomaton.json` and `agents/<id>.json`, as an app's `schema/` folder does. */
-	readonly jsonDirectory: string;
+	/** The app's folder, of which only `manifest.json` and `schema/` are read. */
+	readonly appDirectory: string;
 	/** Each actor in actor order; one agent may be several actors. */
 	readonly actors: ReadonlyArray<GivenActor>;
 	/** What the session's seeds are cut from; drawn at random when none are given. */
 	readonly rootSeeds?: ReadonlyArray<number> | undefined;
 	readonly artifactDirectory: string;
-	/** The app id, a plain file name, for a JSON directory whose folder is not named after the app (an app's `dist/schema`); `requireAppId` gives it otherwise. */
+	/** The app id, a plain file name, for a folder that is not named after the app (an app's `dist/`); `requireAppId` gives it otherwise. */
 	readonly appId?: string;
 	/** The room id the artifact is kept under, drawn with `drawRoomId` by whoever must know it before the room is opened; drawn here when none is given. */
 	readonly roomId?: string | undefined;
 	/** How long a scene and an agent's question may take; none for as long as an advance takes. */
 	readonly timeLimits?: TimeLimits | undefined;
 }) {
-	const appId = givenAppId === undefined ? yield* requireAppId(jsonDirectory) : yield* requirePlainAppId({ appId: givenAppId, jsonDirectory });
-	const tomatonInput = yield* readJson(join(jsonDirectory, TOMATON_FILE));
-	const agentInputs = yield* readAgentInputs({ jsonDirectory, actors });
+	const appId = givenAppId === undefined ? yield* requireAppId(appDirectory) : yield* requirePlainAppId({ appId: givenAppId, appDirectory });
+	const sessionFiles = yield* readSessionFiles({ appDirectory, agentIds: actors.map((actor) => (actor.type === 'agent' ? actor.id : undefined)) });
 	const seeds = yield* makeSeeds({ rootSeeds, actorCount: actors.length });
 	const roomId = givenRoomId === undefined ? yield* drawRoomId : yield* requireRoomId(givenRoomId);
 	const artifact = artifactOf({ artifactDirectory, appId, roomId });
-	const start: ArtifactStart = { jsonDirectory: resolve(jsonDirectory), actors };
-	const { session, started } = yield* writeStartedArtifact({ artifact, start, tomatonInput, agentInputs, seeds, timeLimits }).pipe(
+	const start: ArtifactStart = { appDirectory: resolve(appDirectory), actors };
+	const { session, started } = yield* writeStartedArtifact({ artifact, start, sessionFiles, seeds, timeLimits }).pipe(
 		Effect.tapError((failure) => (failure._tag === 'Unwritable' && failure.file === artifact.directory ? Effect.void : removeArtifactDirectory(artifact))),
-		Effect.catchTag('InvalidAgentOfActor', (invalid) => Effect.fail(toInvalidAgentFile({ jsonDirectory, actors, invalid }))),
 	);
 	const sceneReports: ReadonlyArray<SceneReport> = [started, ...(yield* proceedSession(session))];
 	return { artifact, session, sceneReports };
@@ -411,9 +373,11 @@ export type ArtifactFailure =
 	| NoAppId
 	| Unreadable
 	| Unwritable
+	| UnreadableDirectory
+	| InvalidApp
+	| ActorCountRefused
+	| NoSuchAgent
 	| InvalidTomaton
-	| InvalidAgentFile
-	| InvalidAgentOfActor
 	| NotAPerson
 	| InvalidStartFile
 	| UnfitStoredSession
@@ -427,8 +391,8 @@ export type ArtifactFailure =
 	| RecordRefused
 	| SeedsRefused;
 
-/** The reasons a tomaton or an agent is invalid, one on each line: where in its JSON, and what. */
-const reasonLinesOf = (reasons: ReadonlyArray<InvalidReason>): string => reasons.map(({ path, message }) => `  ${path === '' ? '(top level)' : path}: ${message}`).join('\n');
+/** What is wrong with a tomaton, one mistake on each line: where in its JSON, and what. */
+const mistakeLinesOf = (mistakes: InvalidTomaton['mistakes']): string => mistakes.map(({ path, message }) => `  ${path === '' ? '(top level)' : path}: ${message}`).join('\n');
 
 /** What went wrong with an artifact's session, in words, as the command line prints it and the devkit's proxy responds with it. */
 export const messageOfFailure = (failure: ArtifactFailure): string => {
@@ -440,17 +404,21 @@ export const messageOfFailure = (failure: ArtifactFailure): string => {
 		case 'RoomOfSeveralApps':
 			return `room ${failure.roomId} is kept in the folders of several apps: ${failure.appIds.join(', ')}`;
 		case 'NoAppId':
-			return `${failure.jsonDirectory}: gives no app id, which is the name of the folder a JSON directory called ${SCHEMA_DIRECTORY} is in, or else of the JSON directory itself`;
+			return `${failure.appDirectory}: gives no app id, which is the name of the app's folder`;
 		case 'Unreadable':
 			return `${failure.file}: cannot be read (${failure.reason})`;
 		case 'Unwritable':
 			return `${failure.file}: cannot be written (${failure.reason})`;
+		case 'UnreadableDirectory':
+			return `${failure.path}: cannot be read (${failure.message})`;
+		case 'InvalidApp':
+			return messageOfInvalidApp(failure);
+		case 'ActorCountRefused':
+			return `refused: this app takes ${failure.fewest === failure.most ? failure.most : `${failure.fewest} to ${failure.most}`} actors, not ${failure.actorCount}`;
+		case 'NoSuchAgent':
+			return `refused: this app has no agent ${failure.id}: its agents are numbered from 0 to ${failure.agentCount - 1}`;
 		case 'InvalidTomaton':
-			return `the tomaton is invalid\n${reasonLinesOf(failure.reasons)}`;
-		case 'InvalidAgentFile':
-			return `${failure.file}: the agent is invalid\n${reasonLinesOf(failure.reasons)}`;
-		case 'InvalidAgentOfActor':
-			return `the agent of actor ${failure.actorIndex} is invalid\n${reasonLinesOf(failure.reasons)}`;
+			return `the room's ${ROOM_DATABASE_FILE} holds what no tomaton can be made of\n${mistakeLinesOf(failure.mistakes)}`;
 		case 'NotAPerson':
 			return `refused: actor ${failure.actorIndex} is an agent, which sends its own actions`;
 		case 'InvalidStartFile':

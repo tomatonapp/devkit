@@ -38,9 +38,9 @@ export const readAppNow = (appDirectory: string): Effect.Effect<ServedApp, AppUn
 /** What the room list shows of the app, and the app's agents, from the app as it is now; why it cannot be read, and no agents, when it cannot. */
 const listedAppOf = (appDirectory: string): Effect.Effect<{ readonly app: ListedApp; readonly agents: NamedAgents }> =>
 	readAppNow(appDirectory).pipe(
-		Effect.map(({ valid }) => ({
-			app: { title: titleOf(valid), minActors: valid.tomaton.definition.actors.min, maxActors: valid.tomaton.definition.actors.max, agents: agentsOf(valid) },
-			agents: agentsOf(valid),
+		Effect.map((appNow) => ({
+			app: { title: titleOf(appNow), minActors: appNow.manifest.actors.min, maxActors: appNow.manifest.actors.max, agents: agentsOf(appNow) },
+			agents: agentsOf(appNow),
 		})),
 		Effect.catchTag('AppUnreadable', ({ message }) => Effect.succeed({ app: { message }, agents: [] })),
 	);
@@ -63,7 +63,6 @@ export const roomListDataResponseOf = (served: PagesServed): Effect.Effect<Devki
 /** The data of the room page of the room `roomId`, from the app as it is now. */
 const roomPageDataOf = ({ served, roomId, appNow }: { readonly served: PagesServed; readonly roomId: string; readonly appNow: ServedApp }) =>
 	Effect.gen(function* () {
-		const { valid, files } = appNow;
 		const { artifact, start } = yield* failingInWords(findRoom({ rooms: served.rooms, roomId }));
 		const standing = yield* failingInWords(
 			served.sessions.inLine({ roomId: artifact.roomId, effect: served.sessions.sessionOf(artifact).pipe(Effect.flatMap((session) => session.service.readSceneStanding())) }),
@@ -72,11 +71,11 @@ const roomPageDataOf = ({ served, roomId, appNow }: { readonly served: PagesServ
 		return {
 			roomId: artifact.roomId,
 			appId: served.rooms.appId,
-			title: titleOf(valid),
-			names: namesOfActors({ actors, agents: agentsOf(valid) }),
+			title: titleOf(appNow),
+			names: namesOfActors({ actors, agents: agentsOf(appNow) }),
 			personIndices: personIndicesOf(actors),
-			actors: roomActorsOf({ actors, files }),
-			app: roomAppOf(valid),
+			actors: roomActorsOf({ actors, files: appNow.files }),
+			app: roomAppOf(appNow),
 			frameAddress: `${served.sandboxOrigin}/`,
 			picturesAddress: picturesAddressOf(served.sandboxOrigin),
 			firstShown: firstShownOf({ standing, actors }),

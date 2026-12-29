@@ -3,12 +3,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Effect, Option, Schema } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
-import { rootSeedsOf, secretLineOf, seedsOf } from '@tomatonapp/tomaton-v1';
-import { take } from '@tomatonapp/tomaton-v1/test';
+import { take } from '@tomatonapp/tomaton-app/test';
 import { AUDIENCE } from '@tomatonapp/session-service';
 import { type ArtifactFailure, MAX_ROOT_SEED } from '../../../artifacts/artifacts.ts';
 import type { NewActor } from '../../../shared/api_shapes.ts';
-import { schemaDirectoryOf } from '../../served_app.ts';
+import { rootSeedsFrom, secretLineFrom } from '../../../test/root_seeds.ts';
 import { APP_ID, writePickUp } from '../../../test/test_app.ts';
 import { OpenSessions } from '../open_sessions.ts';
 import {
@@ -32,7 +31,7 @@ import {
 const pickUpApp = writePickUp('proxy');
 afterAll(pickUpApp.remove);
 const rooms = roomsFolderOf({ artifactDirectory: pickUpApp.artifactDirectory, appId: APP_ID });
-const schemaDirectory = schemaDirectoryOf(pickUpApp.appDirectory);
+const { appDirectory } = pickUpApp;
 const AGENT_IDS = ['0', '1'];
 
 /** What `read` gives, read now: its value, or why what was sent is refused. */
@@ -99,7 +98,7 @@ describe('failingInWords', () => {
 /** The room `newRoom` opens, or why it was not opened, in words: opening a room makes its tables, which is not synchronous. */
 const openedRoom = (newRoom: NewRoom): Promise<Outcome<Effect.Success<ReturnType<typeof openRoom>>>> =>
 	Effect.runPromise(
-		failingInWords(openRoom({ rooms, schemaDirectory, newRoom })).pipe(
+		failingInWords(openRoom({ rooms, appDirectory, newRoom })).pipe(
 			Effect.map((value): Outcome<Effect.Success<ReturnType<typeof openRoom>>> => ({ value })),
 			Effect.catchTag('RoomOperationFailed', ({ message }) => Effect.succeed({ message })),
 		),
@@ -112,10 +111,10 @@ const outcomeNow = <Value, Failure extends ArtifactFailure>(effect: Effect.Effec
 /** The record of an opened room's session, so far. */
 const recordOf = (opened: Outcome<Effect.Success<ReturnType<typeof openRoom>>>) => Effect.runSync(opened.value?.session.service.readRecord() ?? Effect.succeed([]));
 
-const AGENTS_ONLY: ReadonlyArray<NewActor> = [{ type: 'agent', id: '0' }, { type: 'agent', id: '1' }, { type: 'agent', id: '0' }];
+const AGENTS_ONLY: ReadonlyArray<NewActor> = [{ type: 'agent', id: '0' }, { type: 'agent', id: '0' }, { type: 'agent', id: '0' }];
 
 describe('the rooms', async () => {
-	const opened = await openedRoom({ actors: [{ type: 'person' }, { type: 'agent', id: '0' }], rootSeeds: rootSeedsOf(seedsOf({ seed: 3, actorCount: 2 })) });
+	const opened = await openedRoom({ actors: [{ type: 'person' }, { type: 'agent', id: '0' }], rootSeeds: rootSeedsFrom({ seed: 3, actorCount: 2 }) });
 	const roomId = opened.value?.artifact.roomId ?? '';
 	const sessions = new OpenSessions();
 
@@ -158,8 +157,8 @@ describe('the rooms', async () => {
 	});
 
 	it('cuts the seeds of a new room from its root seeds, which its record says once its session is over, and draws the root seeds at random when it has none', async () => {
-		const given = await openedRoom({ actors: AGENTS_ONLY, rootSeeds: rootSeedsOf(seedsOf({ seed: 3, actorCount: 3 })) });
-		expect(recordOf(given).at(-1)).toEqual(secretLineOf(seedsOf({ seed: 3, actorCount: 3 })));
+		const given = await openedRoom({ actors: AGENTS_ONLY, rootSeeds: rootSeedsFrom({ seed: 3, actorCount: 3 }) });
+		expect(recordOf(given).at(-1)).toEqual(secretLineFrom({ seed: 3, actorCount: 3 }));
 		const drawn = recordOf(await openedRoom({ actors: AGENTS_ONLY, rootSeeds: undefined })).at(-1);
 		const seeds = drawn?.type === 'secret' ? drawn : undefined;
 		expect([seeds?.sessionSeed, seeds?.orderSeed, ...(seeds?.actorSeeds ?? [])].map((seed) => seed?.length)).toEqual([4, 4, 4, 4, 4]);

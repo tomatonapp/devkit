@@ -6,7 +6,7 @@ import { Effect, Fiber } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
 import { seedsOf } from '@tomatonapp/session-service';
 import { IN_MEMORY, openSessionDatabase } from '@tomatonapp/session-service/node';
-import { pickUp } from '@tomatonapp/tomaton-v1/test';
+import { pickUp } from '@tomatonapp/tomaton-app/test';
 import { openSessionInDatabase } from '../../../session_in_database.ts';
 import { OpenSessions } from '../open_sessions.ts';
 
@@ -25,7 +25,7 @@ describe('OpenSessions', () => {
 		const sessions = new OpenSessions();
 		const artifact = artifactOf('kept');
 		const database = await Effect.runPromise(openSessionDatabase(IN_MEMORY));
-		const { session } = Effect.runSync(openSessionInDatabase({ database, tomatonInput: pickUp(), agentInputs: [undefined, undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 3 }) }));
+		const { session } = Effect.runSync(openSessionInDatabase({ database, app: pickUp(), agents: [undefined, undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 3 }) }));
 		sessions.add({ artifact, session });
 		expect([Effect.runSync(sessions.sessionOf(artifact)), Effect.runSync(sessions.sessionOf(artifact))]).toEqual([session, session]);
 	});
@@ -34,7 +34,7 @@ describe('OpenSessions', () => {
 		const sessions = new OpenSessions();
 		const artifact = artifactOf('opened');
 		const database = await Effect.runPromise(openSessionDatabase(join(artifact.directory, 'room.sqlite')));
-		Effect.runSync(openSessionInDatabase({ database, tomatonInput: pickUp(), agentInputs: [undefined, undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 3 }) }));
+		Effect.runSync(openSessionInDatabase({ database, app: pickUp(), agents: [undefined, undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 3 }) }));
 		const first = Effect.runSync(sessions.sessionOf(artifact));
 		expect(Effect.runSync(sessions.sessionOf(artifact))).toBe(first);
 	});

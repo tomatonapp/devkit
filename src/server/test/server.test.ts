@@ -1,13 +1,13 @@
 /** The devkit's server alone, without Vite in front: the `/api/` addresses and the sandbox, on free ports of this computer, serving Pick Up's app, asked over HTTP directly, and a room's socket opened while a scene is performed. */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { rootSeedsOf, seedsOf } from '@tomatonapp/tomaton-v1';
-import { take } from '@tomatonapp/tomaton-v1/test';
+import { guess, take, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_TIME_LIMITS } from '../../start_devkit.ts';
+import { ownNumberAtOnce } from '../../test/changed_apps.ts';
 import { takeGoingRound } from '../../test/going_round.ts';
-import { APP_ID, scriptHashOf, writePickUp } from '../../test/test_app.ts';
-import { schemaDirectoryOf } from '../served_app.ts';
+import { rootSeedsFrom } from '../../test/root_seeds.ts';
+import { APP_ID, scriptHashOf, writePickUp, writeWholeApp } from '../../test/test_app.ts';
 import { roomsFolderOf } from '../proxy/proxy.ts';
 import { type RunningServers, startServers } from '../server.ts';
 
@@ -69,7 +69,7 @@ describe('startServers', () => {
 		const response = await fetch(`${servers.sandboxOrigin}/metadata/images/table.png`);
 		expect([response.status, response.headers.get('content-type'), response.headers.get('content-security-policy')]).toEqual([200, 'image/png', "default-src 'none'; sandbox"]);
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array(readFileSync(join(pickUpApp.appDirectory, 'metadata', 'images', 'table.png'))));
-		for (const path of ['/metadata/images/none.png', '/metadata/images/Table.png', '/metadata/images/%2e%2e%2fgame-icon.png', '/metadata/app-icon.png', '/metadata/en/description.md', '/manifest.json', '/schema/tomaton.json']) {
+		for (const path of ['/metadata/images/none.png', '/metadata/images/Table.png', '/metadata/images/%2e%2e%2fgame-icon.png', '/metadata/app-icon.png', '/metadata/en/description.md', '/manifest.json', '/schema/main.json']) {
 			const { status, text } = await ask({ origin: servers.sandboxOrigin, path });
 			expect([status, text], path).toEqual([404, 'Not found']);
 		}
@@ -92,8 +92,7 @@ describe('RunningServers.close', () => {
 });
 
 describe("a room's socket opened while a scene is performed", () => {
-	const goingRound = writePickUp('servers-going-round');
-	writeFileSync(join(schemaDirectoryOf(goingRound.appDirectory), 'tomaton.json'), JSON.stringify(takeGoingRound()));
+	const goingRound = writeWholeApp({ name: 'servers-going-round', files: wholeAppOf(takeGoingRound()) });
 	let held: RunningServers;
 	beforeAll(async () => {
 		held = await startServers({
@@ -117,7 +116,7 @@ describe("a room's socket opened while a scene is performed", () => {
 
 	it('waits in the room\'s line and has the scene once, in the whole session it is sent first: a scene that took too long ends the session, and the socket is closed', async () => {
 		const actors = [{ type: 'person' }, { type: 'agent', id: '0' }, { type: 'agent', id: '1' }];
-		const opened = await post({ path: '/api/rooms', body: { actors, rootSeeds: rootSeedsOf(seedsOf({ seed: 1, actorCount: 3 })) } });
+		const opened = await post({ path: '/api/rooms', body: { actors, rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 3 }) } });
 		const { roomId } = JSON.parse(opened.text) as { readonly roomId: string };
 
 		// The person's take makes the scene that goes round ready; the socket is opened while it is performed.
@@ -135,5 +134,79 @@ describe("a room's socket opened while a scene is performed", () => {
 		await closed;
 		expect([response.status, JSON.parse(response.text)]).toEqual([409, { message: 'the tomaton failed: the scene took more than 0.4 seconds' }]);
 		expect([messages.length, messages[0]?.failed]).toEqual([1, { scene: 1 }]);
+	});
+});
+
+describe('what a viewer is sent', () => {
+	const ownNumberApp = writeWholeApp({ name: 'servers-own-number', files: wholeAppOf(ownNumberAtOnce()) });
+	let shown: RunningServers;
+	beforeAll(async () => {
+		shown = await startServers({
+			appDirectory: ownNumberApp.appDirectory,
+			rooms: roomsFolderOf({ artifactDirectory: ownNumberApp.artifactDirectory, appId: APP_ID }),
+			sandboxPort: 0,
+			timeLimits: DEFAULT_TIME_LIMITS,
+		});
+		shown.startServing(SITE_ORIGIN);
+	});
+	afterAll(async () => {
+		await shown.close();
+		ownNumberApp.remove();
+	});
+
+	/** A live session as an address or a socket sends it. */
+	type Sent = { readonly views: ReadonlyArray<{ readonly views: ReadonlyArray<{ readonly myNumber: number }> }>; readonly info?: { readonly myNumber: number }; readonly submittedAction?: unknown; readonly result?: unknown };
+
+	/** The server's response to `body` sent to `path`, as JSON, and undefined when it is empty. */
+	const post = async ({ path, body }: { readonly path: string; readonly body: unknown }) => {
+		const response = await fetch(`${shown.apiOrigin}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+		const text = await response.text();
+		return { status: response.status, body: text === '' ? undefined : JSON.parse(text) };
+	};
+
+	/** What `viewer`'s socket of the room is sent until the room closes it, and what resolves once its first message has come. */
+	const openSocket = ({ roomId, viewer }: { readonly roomId: string; readonly viewer: number }) => {
+		const sent: Array<Sent> = [];
+		const socket = new WebSocket(`${shown.apiOrigin.replace('http', 'ws')}/api/rooms/${roomId}/socket?actor=${viewer}`, { headers: { Origin: SITE_ORIGIN } } as unknown as Array<string>);
+		const opened = new Promise<void>((resolveOpened) => {
+			socket.onmessage = (message) => {
+				sent.push(JSON.parse(String(message.data)));
+				resolveOpened();
+			};
+		});
+		const closed = new Promise<void>((resolveClosed) => {
+			socket.onclose = () => resolveClosed();
+		});
+		return { sent, opened, closed };
+	};
+
+	/** Every number shown in the views and the info of `sent`, each once. */
+	const numbersIn = (sent: ReadonlyArray<Sent>): ReadonlyArray<number> => [
+		...new Set(sent.flatMap(({ views, info }) => [...views.flatMap((entry) => entry.views.map(({ myNumber }) => myNumber)), ...(info === undefined ? [] : [info.myNumber])])),
+	];
+
+	it("is theirs alone, on the socket and at the view's address: an actor's page never gets another's views, info or action, and the audience's gets the audience's views, no info and no action", async () => {
+		const persons = [{ type: 'person' }, { type: 'person' }, { type: 'person' }];
+		const { roomId } = (await post({ path: '/api/rooms', body: { actors: persons, rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 3 }) } })).body;
+		const viewers = [0, 1, 2, -1];
+		const sockets = viewers.map((viewer) => openSocket({ roomId, viewer }));
+		await Promise.all(sockets.map(({ opened }) => opened));
+		// Each guess is told apart from every other, and from every number dealt.
+		for (const actorIndex of [0, 1, 2]) {
+			expect((await post({ path: `/api/rooms/${roomId}/actions`, body: { actorIndex, scene: 1, action: guess(101 + actorIndex) } })).status).toBe(204);
+		}
+		await Promise.all(sockets.map(({ closed }) => closed));
+
+		const numbers = sockets.map(({ sent }) => numbersIn(sent));
+		expect(numbers.map((shownNumbers) => shownNumbers.length)).toEqual([1, 1, 1, 1]);
+		expect([numbers.slice(0, 3).flat().sort(), numbers[3]]).toEqual([[1, 2, 3], [0]]);
+		const guessesIn = (text: string) => [101, 102, 103].filter((number) => text.includes(String(number)));
+		// The last to send is told of no submitted action: the scene was performed with it.
+		expect(sockets.map(({ sent }) => guessesIn(JSON.stringify(sent)))).toEqual([[101], [102], [], []]);
+		expect(sockets[3]?.sent.some((message) => 'info' in message || 'submittedAction' in message)).toBe(false);
+		expect(sockets.map(({ sent }) => 'result' in (sent.at(-1) ?? {}))).toEqual([true, true, true, true]);
+
+		const views: ReadonlyArray<Sent> = await Promise.all(viewers.map(async (viewer) => (await fetch(`${shown.apiOrigin}/api/rooms/${roomId}/view?actor=${viewer}`)).json()));
+		expect(views.map((view) => numbersIn([view]))).toEqual(numbers);
 	});
 });

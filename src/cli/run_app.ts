@@ -101,7 +101,7 @@ const readAppFolder = (givenApp: string): string =>
 const checkHasManifest = ({ appFolder, appId }: { readonly appFolder: string; readonly appId: string }): void => {
 	if (!existsSync(join(appFolder, 'manifest.json'))) {
 		exitWithMessage({
-			message: `${appId} is not an app yet (${shownPath(join(appFolder, 'manifest.json'))} is missing), so the devkit cannot serve it: an app's folder is laid out as tomaton-app/README.md says. A session among its agents can be proceeded from the command line with npm run tomaton:start -- ${shownPath(join(appFolder, 'schema'))} <agent id>... [--seed <root seeds>]`,
+			message: `${appId} is not an app yet (${shownPath(join(appFolder, 'manifest.json'))} is missing), so the devkit cannot serve it: an app's folder is laid out as the README of @tomatonapp/tomaton-app says. Once it has its manifest.json and its schema/, a session among its agents can be proceeded from the command line with npm run tomaton:start -- ${shownPath(appFolder)} <agent number>... [--seed <root seeds>]`,
 			code: 1,
 		});
 	}

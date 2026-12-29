@@ -7,11 +7,11 @@
  * port, and the session controller, connected to a proxy over those rooms.
  *
  * It knows nothing of how an app's frontend is built, which its command
- * that runs an app asks of `@tomatonapp/tomaton-app`, and of how this
- * repository files its apps it knows one thing only (`requireAppId`).
- * Nothing outside the tests imports `@tomatonapp/tomaton-v1`: what the devkit needs
- * of a session it takes from `@tomatonapp/session-service`, and of an app from
- * `@tomatonapp/tomaton-app`.
+ * that runs an app asks of `@tomatonapp/tomaton-app`. It is the one that
+ * validates the app it runs, which was never uploaded: `@tomatonapp/session-service`,
+ * which keeps its sessions, trusts what it is given. Nothing here imports
+ * `@tomatonapp/tomaton`: what the devkit needs of a session it takes from the
+ * session service, and of an app from `@tomatonapp/tomaton-app`.
  *
  * Reading order. The source is in four parts, and what each may import is
  * checked by `test/index.test.ts`: `shared/`, what the server writes and the
@@ -22,6 +22,7 @@
  *
  *   session_in_database.ts                 a session opened in a database and proceeded as far as its agents take it, each call held to the time limits it is given (`@tomatonapp/devkit/session-in-database`)
  *   artifacts/room_id.ts                   the room id that names a room and its artifact
+ *   artifacts/session_files.ts             what of an app a session is opened with, read from its folder and validated
  *   artifacts/artifacts.ts                 a room kept as a directory: who takes part, and its session in a database (an artifact)
  *   shared/api_addresses.ts                every address under /api/, spelled once
  *   shared/api_shapes.ts                   what goes over them

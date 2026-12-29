@@ -3,20 +3,20 @@
  * with an agent actor for each actor that has an agent, and proceeds it, in
  * this process, as far as its agents take it, each call one transaction. It
  * proceeds the session after it is opened and after each action a person
- * submits; whatever else proceeds whole sessions among agents outside
- * `@tomatonapp/tomaton-v1` (an app's tests, the series tool) runs it on a database
- * in memory.
+ * submits; whatever else proceeds whole sessions among agents (an app's
+ * tests, the series tool) runs it on a database in memory. It is handed an app
+ * that was validated, and validates nothing.
  *
- * Given time limits, each call that runs the tomaton or an agent is held to its
+ * Given time limits, each call that runs the app's rules or an agent is held to its
  * time in a transaction that may pause, and rolled back once the time has
  * passed: a start past its time keeps nothing, and a scene or an agent's action
  * past its own ends the session in failure, in a transaction of its own. Given
- * none, it waits as long as an advance takes, which `MAX_TRANSITIONS_TAKEN`
- * bounds.
+ * none, it waits as long as a call takes, which the session service's limit of
+ * states bounds.
  */
 import {
 	inTransaction,
-	type InvalidReason,
+	type SessionApp,
 	type SessionDatabase,
 	type SessionFailure,
 	SessionService,
@@ -42,17 +42,23 @@ export interface SessionInDatabase {
 	readonly timeLimits?: TimeLimits | undefined;
 }
 
-/** The agent of an actor is not a valid agent of the tomaton: the actor's index, and why. */
-export class InvalidAgentOfActor extends Data.TaggedError('InvalidAgentOfActor')<{ readonly actorIndex: number; readonly reasons: ReadonlyArray<InvalidReason> }> {}
+/** What an actor's agent is, as the JSON of its two files. */
+export interface AgentOfActor {
+	/** Its `agent.json`. */
+	readonly agent: unknown;
+	/** Its `initial-context.json`. */
+	readonly initialContext: unknown;
+}
 
 /** The start of a session was stopped once it had taken `milliseconds`, the time a scene may take, and nothing was kept. */
 export class StartTookTooLong extends Data.TaggedError('StartTookTooLong')<{ readonly milliseconds: number }> {}
 
-/** What a session is opened with: the tomaton's JSON, the JSON of each actor's agent in actor order (none for an actor without one), every seed, who is told of the start, and the time limits it is held to, if any. */
+/** What a session is opened with. The app and its agents were validated, and the caller holds the number of actors to what the app's manifest takes. */
 export interface SessionOpenedInDatabase {
 	readonly database: SessionDatabase;
-	readonly tomatonInput: unknown;
-	readonly agentInputs: ReadonlyArray<unknown>;
+	readonly app: SessionApp;
+	/** The agent of each actor, in actor order: `undefined` for an actor without one. */
+	readonly agents: ReadonlyArray<AgentOfActor | undefined>;
 	readonly seeds: Seeds;
 	readonly listeners?: ReadonlyArray<number>;
 	readonly timeLimits?: TimeLimits | undefined;
@@ -62,7 +68,7 @@ export interface SessionOpenedInDatabase {
 class SceneTookTooLong extends Data.TaggedError('SceneTookTooLong') {}
 
 /** An agent's action was stopped once it took the time an agent's question may take, keeping nothing. */
-class AgentTookTooLong extends Data.TaggedError('AgentTookTooLong') {}
+class AgentTookTooLong extends Data.TaggedError('AgentTookTooLong')<{ readonly actorIndex: number; readonly milliseconds: number }> {}
 
 /** How many operations a call held to a time runs between two pauses, at which the time is heard: often enough to stop the call near its time, seldom enough to cost little. */
 const OPERATIONS_BETWEEN_PAUSES = 256;
@@ -104,17 +110,14 @@ const inTransactionWithinTime = <Value, Failure, TookTooLong>({
 		(_, exit) => Effect.sync(() => database.run(Exit.isSuccess(exit) ? 'COMMIT' : 'ROLLBACK')),
 	);
 
-/** Opens the agent actor of each actor that has an agent, for the session `service` holds. */
-const openAgentActors = ({ database, service, agentInputs, seeds }: { readonly database: SessionDatabase; readonly service: SessionService; readonly agentInputs: ReadonlyArray<unknown>; readonly seeds: Seeds }) =>
+/** Opens the agent actor of each actor that has an agent, with that actor's seed. */
+const openAgentActors = ({ database, agents, seeds }: { readonly database: SessionDatabase; readonly agents: ReadonlyArray<AgentOfActor | undefined>; readonly seeds: Seeds }) =>
 	Effect.gen(function* () {
 		const agentActorServices = new Map<number, AgentActorService>();
-		for (const [actorIndex, agentInput] of agentInputs.entries()) {
-			if (agentInput !== undefined) {
-				const seed = seeds.actorSeeds[actorIndex] ?? [];
-				const agentActorService = yield* AgentActorService.open({ database, tomaton: service.tomaton, actorIndex, agentInput, seed }).pipe(
-					Effect.catchTag('InvalidAgent', ({ reasons }) => Effect.fail(new InvalidAgentOfActor({ actorIndex, reasons }))),
-				);
-				agentActorServices.set(actorIndex, agentActorService);
+		for (const [actorIndex, agentOfActor] of agents.entries()) {
+			if (agentOfActor !== undefined) {
+				const { agent, initialContext } = agentOfActor;
+				agentActorServices.set(actorIndex, yield* AgentActorService.open({ database, actorIndex, agent, initialContext, seed: seeds.actorSeeds[actorIndex] ?? [] }));
 			}
 		}
 		return agentActorServices;
@@ -122,17 +125,17 @@ const openAgentActors = ({ database, service, agentInputs, seeds }: { readonly d
 
 /**
  * Opens a session in `database`, whose tables are made, among as many actors
- * as `agentInputs` has, and the agent actor of each that has an agent, with
+ * as `agents` has places, and the agent actor of each that has an agent, with
  * that actor's seed, in one transaction, held to the time a scene may take when
  * `timeLimits` are given. Gives the session, holding `timeLimits`, and the
- * scene report of the start; keeps nothing when the session cannot be opened, an
- * actor's agent is not one of the tomaton (`InvalidAgentOfActor`), or the start
- * took too long (`StartTookTooLong`).
+ * scene report of the start; keeps nothing when the session cannot be opened,
+ * as when the rules fail at its start, or the start took too long
+ * (`StartTookTooLong`).
  */
-export const openSessionInDatabase = ({ database, tomatonInput, agentInputs, seeds, listeners = [], timeLimits }: SessionOpenedInDatabase) => {
+export const openSessionInDatabase = ({ database, app, agents, seeds, listeners = [], timeLimits }: SessionOpenedInDatabase) => {
 	const opened = Effect.gen(function* () {
-		const { service, sceneReport } = yield* SessionService.open({ database, tomatonInput, actorCount: agentInputs.length, seeds, listeners });
-		const agentActorServices = yield* openAgentActors({ database, service, agentInputs, seeds });
+		const { service, sceneReport } = yield* SessionService.open({ database, app, actorCount: agents.length, seeds, listeners });
+		const agentActorServices = yield* openAgentActors({ database, agents, seeds });
 		const session: SessionInDatabase = { database, service, agentActorServices, timeLimits };
 		return { session, sceneReport };
 	});
@@ -143,20 +146,24 @@ export const openSessionInDatabase = ({ database, tomatonInput, agentInputs, see
 	return inTransactionWithinTime({ database, effect: opened, milliseconds, tookTooLong: new StartTookTooLong({ milliseconds }) });
 };
 
-/** The session kept in `database`, its service and the service of each agent actor it keeps, resumed from it, holding `timeLimits`, if any; `InvalidAgentOfActor` for an agent kept that is not one of the app. */
+/** The agent actor of each actor of the session `service` holds that `database` keeps one for, resumed. */
+const resumeAgentActors = ({ database, service }: { readonly database: SessionDatabase; readonly service: SessionService }) =>
+	Effect.gen(function* () {
+		const agentActorServices = new Map<number, AgentActorService>();
+		// Each actor of the session has a seed, a person too.
+		for (const actorIndex of (yield* service.readSeeds()).actorSeeds.keys()) {
+			if (yield* AgentActorService.canResume({ database, actorIndex })) {
+				agentActorServices.set(actorIndex, yield* AgentActorService.resume({ database, actorIndex }));
+			}
+		}
+		return agentActorServices;
+	});
+
+/** The session kept in `database`, its service and the service of each agent actor it keeps, resumed from it, holding `timeLimits`, if any. */
 export const resumeSessionInDatabase = ({ database, timeLimits }: { readonly database: SessionDatabase; readonly timeLimits?: TimeLimits | undefined }) =>
 	Effect.gen(function* () {
 		const service = yield* SessionService.resume(database);
-		const agentActorServices = new Map<number, AgentActorService>();
-		for (let actorIndex = 0; actorIndex < service.tomaton.definition.actors.max; actorIndex++) {
-			if (yield* AgentActorService.canResume({ database, actorIndex })) {
-				const agentActorService = yield* AgentActorService.resume({ database, tomaton: service.tomaton, actorIndex }).pipe(
-					Effect.catchTag('InvalidAgent', ({ reasons }) => Effect.fail(new InvalidAgentOfActor({ actorIndex, reasons }))),
-				);
-				agentActorServices.set(actorIndex, agentActorService);
-			}
-		}
-		const session: SessionInDatabase = { database, service, agentActorServices, timeLimits };
+		const session: SessionInDatabase = { database, service, agentActorServices: yield* resumeAgentActors({ database, service }), timeLimits };
 		return session;
 	});
 
@@ -171,19 +178,12 @@ const agentTookTooLongOf = ({ actorIndex, milliseconds }: { readonly actorIndex:
 /** The failure a session ends in when a scene took more than `milliseconds`. Naming no state, it has no path. */
 const sceneTookTooLongOf = (milliseconds: number): SessionFailure => ({ type: 'tomaton', path: '', message: `the scene took more than ${secondsInWordsOf(milliseconds)}` });
 
-/** The action the agent actor of `state` makes for `scene`, or the failure the session ends in when the agent's rules or the tomaton's failed. */
-const agentActionOf = ({ agentActorService, scene, state }: { readonly agentActorService: AgentActorService; readonly scene: number; readonly state: ActorState }) =>
-	agentActorService.chooseAction({ scene, state }).pipe(
-		Effect.map((actorAction) => ({ actorAction })),
-		Effect.catchTag('ActorFailed', (failure) => Effect.succeed({ failure: sessionFailureOfAgent(failure) })),
-		Effect.catchTag('TomatonFailed', (failure) => Effect.succeed({ failure: sessionFailureOfAgent(failure) })),
-	);
-
 /**
  * Has the agent actor of `state` choose its action for `scene` and submits it,
- * in one transaction, held to `milliseconds` when given. Gives what it chose,
- * or the failure the session ends in when the agent could not make it, or the
- * time passed first, keeping nothing of the call.
+ * in one transaction, held to `milliseconds` when given. Gives nothing once it
+ * is submitted, or the failure the session ends in when the agent's rules
+ * failed, what it chose is no action of the tomaton, or the time passed first,
+ * keeping nothing of the call.
  */
 const submitAgentAction = ({
 	database,
@@ -198,12 +198,20 @@ const submitAgentAction = ({
 	readonly state: ActorState;
 	readonly milliseconds: number | undefined;
 }) => {
-	const submitted = agentActionOf({ agentActorService, scene, state }).pipe(Effect.tap((chosen) => ('actorAction' in chosen ? service.submit({ ...chosen.actorAction, scene }) : Effect.void)));
-	if (milliseconds === undefined) {
-		return inTransaction({ database, effect: submitted });
-	}
-	return inTransactionWithinTime({ database, effect: submitted, milliseconds, tookTooLong: new AgentTookTooLong() }).pipe(
-		Effect.catchTag('AgentTookTooLong', () => Effect.succeed({ failure: agentTookTooLongOf({ actorIndex: state.actorIndex, milliseconds }) })),
+	const submitted = agentActorService.chooseAction({ scene, state }).pipe(
+		Effect.flatMap((actorAction) => service.submitAgentAction({ ...actorAction, scene })),
+		Effect.as(undefined),
+	);
+	const inItsTransaction =
+		milliseconds === undefined
+			? inTransaction({ database, effect: submitted })
+			: inTransactionWithinTime({ database, effect: submitted, milliseconds, tookTooLong: new AgentTookTooLong({ actorIndex: state.actorIndex, milliseconds }) });
+	// Caught outside the transaction, which the failure has then rolled back: an agent that failed keeps nothing of the call.
+	return inItsTransaction.pipe(
+		Effect.catchTags({
+			ActorFailed: (failure) => Effect.succeed(sessionFailureOfAgent(failure)),
+			AgentTookTooLong: (tookTooLong) => Effect.succeed(agentTookTooLongOf(tookTooLong)),
+		}),
 	);
 };
 
@@ -224,11 +232,8 @@ const chooseAgentAction = ({
 	readonly milliseconds: number | undefined;
 }) =>
 	Effect.gen(function* () {
-		const chosen = yield* submitAgentAction({ database, service, agentActorService, scene, state, milliseconds });
-		if ('failure' in chosen) {
-			return yield* inTransaction({ database, effect: service.endSessionInFailure({ failure: chosen.failure, listeners }) });
-		}
-		return undefined;
+		const failure = yield* submitAgentAction({ database, service, agentActorService, scene, state, milliseconds });
+		return failure === undefined ? undefined : yield* inTransaction({ database, effect: service.endSessionInFailure({ failure, listeners }) });
 	});
 
 /** Has each agent actor the scene waits for choose its action, in actor order, and submits it. Gives the scene report of the session ended in failure, if an agent ended it so. */

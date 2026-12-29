@@ -33,7 +33,6 @@
     "tomaton-apps:build": "tomaton-app-build",
     "tomaton-apps:typecheck": "tomaton-app-typecheck",
     "tomaton-apps:test": "vitest run --config vitest.apps.config.ts",
-    "tomaton:validate": "tomaton-validate",
     "tomaton-app:validate": "tomaton-app-validate",
     "tomaton-app:types": "tomaton-app-types",
     "devkit": "node src/cli/devkit.ts",
@@ -68,7 +67,6 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@tanstack/router-generator": "1.169.1",
-    "@tomatonapp/tomaton-v1": "github:tomatonapp/tomaton-v1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

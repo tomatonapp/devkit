@@ -5,14 +5,15 @@
  * session. Each command is a program of its own, which runs it
  * (`runSessionCommand`):
  *
- *   npm run tomaton:start -- <json dir> <actor>... [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
+ *   npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
  *   npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]      (session_continue.ts)
  *   npm run tomaton:view -- <room id> <actor index | audience> [--artifacts <dir>]               (session_view.ts)
  *   npm run tomaton:record -- <room id> [--artifacts <dir>]                                      (session_record.ts)
  *
- * Every action runs in a process of its own, from what the artifact keeps,
- * with no time limit: an advance goes on until it ends or reaches
- * `MAX_TRANSITIONS_TAKEN`.
+ * An app needs no more than its `manifest.json` and its `schema/` to be run
+ * here. Every action runs in a process of its own, from what the artifact keeps,
+ * with no time limit: a call goes on until it ends or reaches the session
+ * service's limit of states.
  * Each exits with 0 when the session is where it was asked to be, 1 when a
  * file is not valid, something was refused, or the session failed (what was
  * applied before the failure is kept), and 2 when the command was not
@@ -24,13 +25,11 @@ import {
 	type Artifact,
 	DEFAULT_ARTIFACT_DIRECTORY,
 	type GivenActor,
-	isPlainFileName,
 	isRoomId,
 	MAX_ROOT_SEED,
 	messageOfFailure,
 	messageOfSessionFailure,
 	NotARoomId,
-	AGENT_DIRECTORY,
 	openArtifactSession,
 	actorNamesOf,
 	readArtifactStart,
@@ -38,10 +37,11 @@ import {
 	sendArtifactAction,
 	startArtifact,
 } from '../artifacts/artifacts.ts';
+import { isAgentNumberWritten } from '../artifacts/session_files.ts';
 import type { SessionInDatabase } from '../session_in_database.ts';
 
 const USAGE = [
-	'usage: npm run tomaton:start -- <json dir> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
+	'usage: npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
 	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
 	'       npm run tomaton:view -- <room id> <actor index | audience> [--artifacts <dir>]',
 	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
@@ -112,19 +112,17 @@ const requireArtifactDirectory = (optionValues: ReadonlyMap<string, string | und
 	return written === undefined || written === '' || written.startsWith('--') ? misused(`${ARTIFACTS_OPTION} needs the name of a directory`) : Effect.succeed(written);
 };
 
-/** The actor one word of `tomaton:start` stands for: a person, for `person`, or the agent the word is the id of. Fails on an id that is not a plain file name. */
+/** The actor one word of `tomaton:start` stands for: a person, for `person`, or the agent whose number the word is. Fails on any other word. */
 const readActorWord = (word: string) => {
 	if (word === PERSON_WORD) {
 		return Effect.succeed<GivenActor>({ type: 'person' });
 	}
-	return isPlainFileName(word)
-		? Effect.succeed<GivenActor>({ type: 'agent', id: word })
-		: misused(`"${word}" is not the id of an agent: an id is the name of its file in ${AGENT_DIRECTORY}, with no path and without .json`);
+	return isAgentNumberWritten(word) ? Effect.succeed<GivenActor>({ type: 'agent', id: word }) : misused(`"${word}" is no actor: an actor is \`${PERSON_WORD}\`, or the number of an agent, from 0`);
 };
 
 /** What `tomaton:start` was asked; `rootSeeds` is `undefined` for root seeds drawn at random. */
 interface StartAsked {
-	readonly jsonDirectory: string;
+	readonly appDirectory: string;
 	readonly actors: ReadonlyArray<GivenActor>;
 	readonly rootSeeds: ReadonlyArray<number> | undefined;
 	readonly artifactDirectory: string;
@@ -132,12 +130,12 @@ interface StartAsked {
 
 const readStartWords = Effect.fn(function* (words: ReadonlyArray<string>) {
 	const { positionalWords, optionValues } = yield* readTyped({ words, options: [SEED_OPTION, ARTIFACTS_OPTION] });
-	const [jsonDirectory, ...actorWords] = positionalWords;
-	if (jsonDirectory === undefined || actorWords.length === 0) {
-		return yield* misused(`give the JSON directory, then \`${PERSON_WORD}\` or the id of an agent for each actor`);
+	const [appDirectory, ...actorWords] = positionalWords;
+	if (appDirectory === undefined || actorWords.length === 0) {
+		return yield* misused(`give the app's folder, then \`${PERSON_WORD}\` or the number of an agent for each actor`);
 	}
 	const actors = yield* Effect.forEach(actorWords, (word) => readActorWord(word));
-	const asked: StartAsked = { jsonDirectory, actors, rootSeeds: yield* readRootSeeds(optionValues), artifactDirectory: yield* requireArtifactDirectory(optionValues) };
+	const asked: StartAsked = { appDirectory, actors, rootSeeds: yield* readRootSeeds(optionValues), artifactDirectory: yield* requireArtifactDirectory(optionValues) };
 	return asked;
 });
 
@@ -257,8 +255,8 @@ const headlineOf = ({ names, rootSeeds, artifact }: { readonly names: ReadonlyAr
 	`${artifact.appId}: ${names.join(', ')}, ${rootSeeds === undefined ? 'root seeds drawn at random' : 'root seeds given'}, room ${artifact.roomId}, kept in ${artifact.directory}`;
 
 /** Does what `tomaton:start` was asked: starts the session as a new artifact, proceeds it as far as its agents take it, and says where it stands. */
-const startAndReport = Effect.fn(function* ({ jsonDirectory, actors, rootSeeds, artifactDirectory }: StartAsked) {
-	const { artifact, session, sceneReports } = yield* startArtifact({ jsonDirectory, actors, rootSeeds, artifactDirectory });
+const startAndReport = Effect.fn(function* ({ appDirectory, actors, rootSeeds, artifactDirectory }: StartAsked) {
+	const { artifact, session, sceneReports } = yield* startArtifact({ appDirectory, actors, rootSeeds, artifactDirectory });
 	const names = actorNamesOf(actors);
 	yield* Console.log(headlineOf({ names, rootSeeds, artifact }));
 	yield* reportThen({ sceneReports, session, names });

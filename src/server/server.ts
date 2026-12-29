@@ -25,7 +25,7 @@ import type { RoomsFolder } from './proxy/proxy.ts';
 import { RoomSockets } from './proxy/room_sockets.ts';
 import { type DevkitResponse, responseOf, textResponseOf } from './response.ts';
 import { framePageResponseOf, pictureResponseOf } from './sandbox/sandbox.ts';
-import { agentsOf, schemaDirectoryOf } from './served_app.ts';
+import { agentsOf } from './served_app.ts';
 
 /** The servers as they run: the origins of the `/api/` addresses and of the sandbox, what has them serve the app once the first port's origin is known, and what stops them. */
 export type RunningServers = {
@@ -54,9 +54,9 @@ const proxyServedOf = (served: Served): ProxyServed => ({
 	sessions: served.sessions,
 	sockets: served.sockets,
 	siteOrigin: served.siteOrigin,
-	schemaDirectory: schemaDirectoryOf(served.appDirectory),
+	appDirectory: served.appDirectory,
 	agentIds: readAppNow(served.appDirectory).pipe(
-		Effect.map(({ valid }) => agentsOf(valid).map(({ id }) => id)),
+		Effect.map((appNow) => agentsOf(appNow).map(({ id }) => id)),
 		Effect.orElseSucceed(() => []),
 	),
 });

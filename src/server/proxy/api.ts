@@ -31,11 +31,11 @@ import type { RoomSockets, SocketRequest } from './room_sockets.ts';
 /** The most a page may send in one request, in bytes. */
 export const MAX_BODY_BYTES = 1_000_000;
 
-/** What the addresses are given: the folder of the app's rooms, the sessions of those opened with the line of each room's calls, the app's JSON directory, the ids of its agents, the open sockets of the rooms, and the first port's origin, which a socket is taken from. */
+/** What the addresses are given: the folder of the app's rooms, the sessions of those opened with the line of each room's calls, the app's folder, the ids of its agents, the open sockets of the rooms, and the first port's origin, which a socket is taken from. */
 export type ProxyServed = {
 	readonly rooms: RoomsFolder;
 	readonly sessions: OpenSessions;
-	readonly schemaDirectory: string;
+	readonly appDirectory: string;
 	readonly agentIds: Effect.Effect<ReadonlyArray<string>>;
 	readonly sockets: RoomSockets;
 	readonly siteOrigin: string;
@@ -72,7 +72,7 @@ const failureMessageOf = (sceneReports: ReadonlyArray<{ readonly failure?: Param
 
 /** Opens the room `newRoom` under `roomId`, its session held to the time limits of the open sessions, and adds its session to them. */
 const openRoomAndAddSession = ({ served, newRoom, roomId }: { readonly served: ProxyServed; readonly newRoom: NewRoom; readonly roomId: string }) =>
-	refusingWith(400)(openRoom({ rooms: served.rooms, schemaDirectory: served.schemaDirectory, newRoom, roomId, timeLimits: served.sessions.timeLimits })).pipe(
+	refusingWith(400)(openRoom({ rooms: served.rooms, appDirectory: served.appDirectory, newRoom, roomId, timeLimits: served.sessions.timeLimits })).pipe(
 		Effect.tap(({ artifact, session }) => Effect.sync(() => served.sessions.add({ artifact, session }))),
 	);
 

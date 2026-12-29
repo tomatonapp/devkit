@@ -124,20 +124,20 @@ export const outcomeOf = <Value, Failure extends Parameters<typeof messageOfFail
 		Effect.catchTag('RoomOperationFailed', ({ message }) => Effect.succeed<Outcome<Value>>({ message })),
 	);
 
-/** Opens a room of the app whose JSON directory is `schemaDirectory` (the app's `schema/`), kept in `rooms` under `roomId` (drawn when none is given), as `tomaton:start` would: with seeds cut from the root seeds of `newRoom`, or from root seeds drawn at random when it has none, and the session, held to `timeLimits` when they are given, proceeded by its agents. */
+/** Opens a room of the app in `appDirectory`, kept in `rooms` under `roomId` (drawn when none is given), as `tomaton:start` would: with seeds cut from the root seeds of `newRoom`, or from root seeds drawn at random when it has none, and the session, held to `timeLimits` when they are given, proceeded by its agents. */
 export const openRoom = ({
 	rooms,
-	schemaDirectory,
+	appDirectory,
 	newRoom,
 	roomId,
 	timeLimits,
 }: {
 	readonly rooms: RoomsFolder;
-	readonly schemaDirectory: string;
+	readonly appDirectory: string;
 	readonly newRoom: NewRoom;
 	readonly roomId?: string | undefined;
 	readonly timeLimits?: TimeLimits | undefined;
-}) => startArtifact({ jsonDirectory: schemaDirectory, actors: newRoom.actors, rootSeeds: newRoom.rootSeeds, artifactDirectory: rooms.artifactDirectory, appId: rooms.appId, roomId, timeLimits });
+}) => startArtifact({ appDirectory, actors: newRoom.actors, rootSeeds: newRoom.rootSeeds, artifactDirectory: rooms.artifactDirectory, appId: rooms.appId, roomId, timeLimits });
 
 /** The room `roomId` names in `rooms`, with who takes part in it. Fails when it is not a room id of a room there, or the room says nothing of who takes part. */
 export const findRoom = ({ rooms, roomId }: { readonly rooms: RoomsFolder; readonly roomId: string }) =>
