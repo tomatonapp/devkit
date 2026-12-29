@@ -22,6 +22,8 @@ const DATA: RoomPageData = {
 	frameAddress: 'http://localhost:5182/',
 	picturesAddress: 'http://localhost:5182/metadata/images/',
 	firstShown: 2,
+	isSessionOver: false,
+	hasRevealedViews: true,
 };
 
 /** The room page of `data` at `path`, as HTML. */
@@ -47,6 +49,12 @@ describe('RoomPage', () => {
 	it("shows the audience, or the room's first, when the address names no person", async () => {
 		expect(await pageOf({ path: '/pick-up/room/r1?actor=-1' })).toContain('Shown as The audience');
 		expect(await pageOf({ path: '/pick-up/room/r1?actor=1' })).toContain('<div id="shown-actor" data-actor="2">');
+	});
+
+	it('shows the revealed views once the session is over, and the room\'s first while it goes on', async () => {
+		const path = '/pick-up/room/r1?actor=-2';
+		expect(await pageOf({ path, data: { ...DATA, isSessionOver: true } })).toContain('Shown as Everything revealed');
+		expect(await pageOf({ path })).toContain('<div id="shown-actor" data-actor="2">');
 	});
 
 	it('says the socket is not connected before it opens, and nothing of an action yet', () => {

@@ -3,12 +3,14 @@
  * page's. Both are worked out from the app as it is now, read again for
  * every request, and from the rooms' artifacts.
  */
+import { readHasRevealedViews } from '@tomatonapp/session-service';
 import { messageOfInvalidApp } from '@tomatonapp/tomaton-app';
 import { Data, Effect } from 'effect';
 import { type DevkitResponse, jsonResponseOf } from './response.ts';
 import { MAX_ROOT_SEED } from '../artifacts/artifacts.ts';
 import type { OpenSessions } from './proxy/open_sessions.ts';
 import { failingInWords, findRoom, listRooms, type RoomsFolder } from './proxy/proxy.ts';
+import type { SessionInDatabase } from '../session_in_database.ts';
 import type { ListedApp, RoomListData } from '../shared/room_list_data.ts';
 import type { RoomPageData } from '../shared/room_page_data.ts';
 import { picturesAddressOf } from '../shared/sandbox_addresses.ts';
@@ -60,12 +62,18 @@ export const roomListDataResponseOf = (served: PagesServed): Effect.Effect<Devki
 		return jsonResponseOf({ status: 200, body: data });
 	});
 
+/** What the room page is told of the session of `service`: where it stands, and whether it has revealed views. */
+const readSessionForPage = ({ service }: Pick<SessionInDatabase, 'service'>) =>
+	Effect.gen(function* () {
+		return { standing: yield* service.readSceneStanding(), hasRevealedViews: yield* readHasRevealedViews(yield* service.readRecord()) };
+	});
+
 /** The data of the room page of the room `roomId`, from the app as it is now. */
 const roomPageDataOf = ({ served, roomId, appNow }: { readonly served: PagesServed; readonly roomId: string; readonly appNow: ServedApp }) =>
 	Effect.gen(function* () {
 		const { artifact, start } = yield* failingInWords(findRoom({ rooms: served.rooms, roomId }));
-		const standing = yield* failingInWords(
-			served.sessions.inLine({ roomId: artifact.roomId, effect: served.sessions.sessionOf(artifact).pipe(Effect.flatMap((session) => session.service.readSceneStanding())) }),
+		const { standing, hasRevealedViews } = yield* failingInWords(
+			served.sessions.inLine({ roomId: artifact.roomId, effect: served.sessions.sessionOf(artifact).pipe(Effect.flatMap(readSessionForPage)) }),
 		);
 		const { actors } = start;
 		return {
@@ -79,6 +87,8 @@ const roomPageDataOf = ({ served, roomId, appNow }: { readonly served: PagesServ
 			frameAddress: `${served.sandboxOrigin}/`,
 			picturesAddress: picturesAddressOf(served.sandboxOrigin),
 			firstShown: firstShownOf({ standing, actors }),
+			isSessionOver: standing.isOver,
+			hasRevealedViews,
 		} satisfies RoomPageData;
 	});
 

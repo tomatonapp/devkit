@@ -13,7 +13,7 @@
  */
 import './room_page.css';
 import { Banner } from '@astryxdesign/core/Banner';
-import { SessionFrame, type RoomConnection, socketRoomConnectionOf, useSessionController } from '@tomatonapp/session-controller';
+import { isSessionOver as isLiveSessionOver, SessionFrame, type RoomConnection, socketRoomConnectionOf, useSessionController } from '@tomatonapp/session-controller';
 import { Effect, type Layer } from 'effect';
 import type { HttpClient } from 'effect/http';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
@@ -56,15 +56,19 @@ const Room = ({ data, connection }: { readonly data: RoomPageData; readonly conn
 	);
 };
 
-/** The room page: the bar, and the room for the actor `shown`, connected to the room's socket on the host of `pageOrigin`, with actions sent there by the HTTP client of `httpClientLayer`. It keeps `data`, as JSON, in an element nothing on the page reads (`ROOM_PAGE_DATA_ID`). */
+/** The room page: the bar, and the room for the actor `shown`, connected to the room's socket on the host of `pageOrigin`, with actions sent there by the HTTP client of `httpClientLayer`. `isSessionOver` is whether its session is over, and `onSessionOver` is told once the socket says it is. It keeps `data`, as JSON, in an element nothing on the page reads (`ROOM_PAGE_DATA_ID`). */
 export const RoomPage = ({
 	data,
 	shown,
+	isSessionOver,
+	onSessionOver,
 	pageOrigin,
 	httpClientLayer,
 }: {
 	readonly data: RoomPageData;
 	readonly shown: number;
+	readonly isSessionOver: boolean;
+	readonly onSessionOver: () => void;
 	readonly pageOrigin: string;
 	readonly httpClientLayer: Layer.Layer<HttpClient.HttpClient>;
 }): ReactNode => {
@@ -79,17 +83,21 @@ export const RoomPage = ({
 					void Effect.runPromise(sendActionByRequest({ pageOrigin, roomId: data.roomId, actorIndex: shown, scene, action }).pipe(Effect.provide(httpClientLayer))).then(setNotice);
 				},
 				onSocketOpen: setIsSocketOpen,
-				onLiveSession: (liveSession) =>
-					setStanding(standingInWords({ names: data.names, scene: liveSession.scene, awaitedActors: liveSession.awaitedActors, result: liveSession.result, failed: liveSession.failed })),
+				onLiveSession: (liveSession) => {
+					setStanding(standingInWords({ names: data.names, scene: liveSession.scene, awaitedActors: liveSession.awaitedActors, result: liveSession.result, failed: liveSession.failed }));
+					if (isLiveSessionOver(liveSession)) {
+						onSessionOver();
+					}
+				},
 			}),
-		[data, shown, pageOrigin, httpClientLayer],
+		[data, shown, onSessionOver, pageOrigin, httpClientLayer],
 	);
 	useEffect(() => {
 		document.title = `${data.title}: room ${data.roomId}`;
 	}, [data]);
 	return (
 		<div className="room-page">
-			<RoomBar data={data} shown={shown} standing={standing} isSocketOpen={isSocketOpen} notice={notice} />
+			<RoomBar data={data} shown={shown} isSessionOver={isSessionOver} standing={standing} isSocketOpen={isSocketOpen} notice={notice} />
 			<Room data={data} connection={connection} />
 			<script type="application/json" id={ROOM_PAGE_DATA_ID}>
 				{JSON.stringify(data)}

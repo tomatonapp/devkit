@@ -17,7 +17,7 @@ The devkit's pages are one program in the browser: React, TanStack Router, and A
 
 - **`/` is the room list**: the rooms, the latest first, each a link to its room with who takes part, and a form that opens a room with a person or an agent for each place. Root seeds are left empty to be drawn at random, or typed to start the same session again.
 - **`/<app id>/room/<room id>` is a room**: a narrow bar of the devkit's own (`room_page/room_bar.tsx`), and under it the room, held by the session controller's hook (`useSessionController`, [`session-controller/README.md`](https://github.com/tomatonapp/session-controller/blob/main/README.md)) and drawn by the page: the frame, the controls (`room_page/session_controls.tsx`), the choice of locale and the description.
-- Whose views are shown is in the address, as `?actor=<n>`: a person's index, or -1 for the audience. An agent's views are not shown.
+- Whose views are shown is in the address, as `?actor=<n>`: a person's index, -1 for the audience, or -2 for the revealed views. The menu offers those only once the session is over, without the page being loaded again, and only for an app that has them; before that, the address shows the page's first viewer. An agent's views are not shown.
 
 ## What holds here
 

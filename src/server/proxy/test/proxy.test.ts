@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Effect, Option, Schema } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
 import { take } from '@tomatonapp/tomaton-app/test';
-import { AUDIENCE } from '@tomatonapp/session-service';
+import { AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { type ArtifactFailure, MAX_ROOT_SEED } from '../../../artifacts/artifacts.ts';
 import type { NewActor } from '../../../shared/api_shapes.ts';
 import { rootSeedsFrom, secretLineFrom } from '../../../test/root_seeds.ts';
@@ -77,10 +77,10 @@ describe('readSentAction', () => {
 });
 
 describe('ShownActorIndexFromQuery', () => {
-	it("reads an actor's index, or -1 for the audience, and nothing else", () => {
+	it("reads an actor's index, -1 for the audience, or -2 for the revealed views, and nothing else", () => {
 		const read = Schema.decodeUnknownOption(ShownActorIndexFromQuery);
-		expect(['0', '2', '-1', ' 3 '].map((actor) => Option.getOrUndefined(read(actor)))).toEqual([0, 2, AUDIENCE, 3]);
-		for (const actor of ['', ' ', '-2', '1.5', 'Ann', '1e400', null, undefined]) {
+		expect(['0', '2', '-1', '-2', ' 3 '].map((actor) => Option.getOrUndefined(read(actor)))).toEqual([0, 2, AUDIENCE, REVEALED, 3]);
+		for (const actor of ['', ' ', '-3', '1.5', 'Ann', '1e400', null, undefined]) {
 			expect(Option.isNone(read(actor)), String(actor)).toBe(true);
 		}
 	});

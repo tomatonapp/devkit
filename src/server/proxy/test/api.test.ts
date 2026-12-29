@@ -51,9 +51,13 @@ describe('readRoomSocketRequest', () => {
 	});
 
 	it('refuses an agent, an index the room does not have, and what is not an index with 400', () => {
-		for (const actor of ['1', '3', '-2', 'Ann', '']) {
-			expect(readFor({ actor }), actor).toEqual({ type: 'refused', status: 400, message: "actor is a person's index, or -1 for the audience" });
+		for (const actor of ['1', '3', '-3', 'Ann', '']) {
+			expect(readFor({ actor }), actor).toEqual({ type: 'refused', status: 400, message: "actor is a person's index, -1 for the audience, or -2 for the revealed views" });
 		}
+	});
+
+	it('refuses the revealed views while the session goes on, with 400 and why', () => {
+		expect(readFor({ actor: '-2' })).toEqual({ type: 'refused', status: 400, message: 'refused: the revealed views are shown only once the session is over' });
 	});
 });
 
@@ -76,6 +80,11 @@ describe('viewResponseOf', () => {
 	it("is an actor's live session as JSON", () => {
 		const response = responseNow(viewResponseOf({ served: proxyServed, roomId, query: new URLSearchParams({ actor: '0' }) }));
 		expect([response.status, (JSON.parse(response.body) as { readonly actorIndex: number }).actorIndex]).toEqual([200, 0]);
+	});
+
+	it('is 400 with why for the revealed views while the session goes on', () => {
+		const refused = responseNow(viewResponseOf({ served: proxyServed, roomId, query: new URLSearchParams({ actor: '-2' }) }));
+		expect([refused.status, JSON.parse(refused.body)]).toEqual([400, { message: 'refused: the revealed views are shown only once the session is over' }]);
 	});
 
 	it('is 404 for no such room, and 400 for what is not an index', () => {

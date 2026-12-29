@@ -1,10 +1,10 @@
 /** The data the devkit's pages ask for, worked out from the app as it is now: what it says of an app that has a mistake. */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { jsonBytesOf, pickUp } from '@tomatonapp/tomaton-app/test';
+import { jsonBytesOf, ownNumber, pickUp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
-import { APP_ID, writePickUp } from '../../test/test_app.ts';
+import { APP_ID, writePickUp, writeWholeApp } from '../../test/test_app.ts';
 import { roomListDataResponseOf, roomPageDataResponseOf } from '../page_data.ts';
 import { OpenSessions } from '../proxy/open_sessions.ts';
 import { openRoom, roomsFolderOf } from '../proxy/proxy.ts';
@@ -42,6 +42,17 @@ describe('the data of the pages', () => {
 		expect((await read(roomListDataResponseOf(served))).body.app).toEqual({ message: mistake });
 		expect(await roomPage()).toEqual({ status: 500, body: { message: mistake } });
 		writeMain(pickUp().main);
-		expect(await roomPage()).toMatchObject({ status: 200, body: { title: 'Pick Up', names: ['Actor 1', 'Actor 2'], personIndices: [0, 1] } });
+		expect(await roomPage()).toMatchObject({ status: 200, body: { title: 'Pick Up', names: ['Actor 1', 'Actor 2'], personIndices: [0, 1], isSessionOver: false, hasRevealedViews: false } });
+	});
+
+	it('tells the room page that a session is over, and that it has revealed views', async () => {
+		const ownNumberApp = writeWholeApp({ name: 'page-data-own-number', files: wholeAppOf(ownNumber()) });
+		const ownNumberRooms = roomsFolderOf({ artifactDirectory: ownNumberApp.artifactDirectory, appId: APP_ID });
+		const servedOwnNumber = { ...served, appDirectory: ownNumberApp.appDirectory, rooms: ownNumberRooms };
+		const newRoom = { actors: [{ type: 'agent', id: '0' }, { type: 'agent', id: '0' }] as const, rootSeeds: undefined };
+		const { artifact } = await Effect.runPromise(openRoom({ rooms: ownNumberRooms, appDirectory: ownNumberApp.appDirectory, newRoom }));
+		const { body } = await read(roomPageDataResponseOf({ served: servedOwnNumber, roomId: artifact.roomId }));
+		ownNumberApp.remove();
+		expect([body.isSessionOver, body.hasRevealedViews]).toEqual([true, true]);
 	});
 });

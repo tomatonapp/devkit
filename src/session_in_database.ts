@@ -16,6 +16,8 @@
  */
 import {
 	inTransaction,
+	liveSessionOfFinishedRecord,
+	REVEALED,
 	type SessionApp,
 	type SessionDatabase,
 	type SessionFailure,
@@ -165,6 +167,20 @@ export const resumeSessionInDatabase = ({ database, timeLimits }: { readonly dat
 		const service = yield* SessionService.resume(database);
 		const session: SessionInDatabase = { database, service, agentActorServices: yield* resumeAgentActors({ database, service }), timeLimits };
 		return session;
+	});
+
+/**
+ * The session as the actor at `actorIndex`, or the audience, is shown it now,
+ * with every view so far; for `REVEALED`, the revealed views, once the session
+ * is over. While it goes on the session service refuses them, and so it does
+ * once it is over where the session has none.
+ */
+export const readSessionShownTo = ({ service, actorIndex }: Pick<SessionInDatabase, 'service'> & { readonly actorIndex: number }) =>
+	Effect.gen(function* () {
+		if (actorIndex === REVEALED && (yield* service.isOver())) {
+			return yield* liveSessionOfFinishedRecord({ record: yield* service.readRecord(), actorIndex });
+		}
+		return yield* service.readLiveSession(actorIndex);
 	});
 
 /** The failure a session ends in when the agent of `actorIndex` did not choose its action within `milliseconds`. Naming no state, it has no path. */

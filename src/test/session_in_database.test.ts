@@ -4,12 +4,12 @@
  * straight through, and each call held to the time limits it is given, keeping
  * nothing once it is past them, or to none.
  */
-import { inTransaction, type SessionDatabase, SessionService, sessionStanding, sessionStart, agentActor, recordLine, submittedAction, AUDIENCE, seedsOf, toJsonLines } from '@tomatonapp/session-service';
+import { inTransaction, type SessionDatabase, SessionService, sessionStanding, sessionStart, agentActor, recordLine, submittedAction, AUDIENCE, REVEALED, seedsOf, toJsonLines } from '@tomatonapp/session-service';
 import { IN_MEMORY, openSessionDatabase } from '@tomatonapp/session-service/node';
-import { pickUp, take, type TestApp } from '@tomatonapp/tomaton-app/test';
+import { guess, ownNumber, pickUp, take, type TestApp } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
-import { type SessionInDatabase, type SessionOpenedInDatabase, openSessionInDatabase, proceedSession, resumeSessionInDatabase, secondsInWordsOf, type TimeLimits } from '../session_in_database.ts';
+import { type SessionInDatabase, type SessionOpenedInDatabase, openSessionInDatabase, proceedSession, readSessionShownTo, resumeSessionInDatabase, secondsInWordsOf, type TimeLimits } from '../session_in_database.ts';
 import { agentPastTheLimit } from './changed_apps.ts';
 import { agentGoingRound, startGoingRound, takeGoingRound } from './going_round.ts';
 import { recordStraightThrough } from './straight_through.ts';
@@ -266,5 +266,21 @@ describe('the time limits', () => {
 describe('secondsInWordsOf', () => {
 	it('says a number of milliseconds in seconds, one second as one', () => {
 		expect([secondsInWordsOf(3_000), secondsInWordsOf(1_000), secondsInWordsOf(500)]).toEqual(['3 seconds', '1 second', '0.5 seconds']);
+	});
+});
+
+describe('readSessionShownTo', () => {
+	it('gives an actor and the audience theirs at any time, and the revealed views once the session is over alone', async () => {
+		const { service } = await openedInMemory({ app: ownNumber(), actors: [undefined, undefined] });
+		const readFor = (actorIndex: number) => readSessionShownTo({ service, actorIndex });
+		const checkRefused = () => expect(Effect.runSync(Effect.flip(readFor(REVEALED)))).toMatchObject({ _tag: 'RecordRefused', reason: 'not_revealed' });
+		for (const actorIndex of [0, 1]) {
+			checkRefused();
+			expect([0, 1, AUDIENCE].map((viewer) => Effect.runSync(readFor(viewer)).views.length)).toEqual([0, 1, AUDIENCE].map(() => actorIndex + 1));
+			Effect.runSync(service.submit({ actorIndex, scene: actorIndex + 1, action: guess(1) }));
+			Effect.runSync(service.performScene({ listeners: [] }));
+		}
+		const { views } = Effect.runSync(readFor(REVEALED));
+		expect(views.map(({ views: [view] }) => [...(view as { readonly numbers: ReadonlyArray<number> }).numbers].sort())).toEqual([[1, 2], [1, 2], [1, 2]]);
 	});
 });

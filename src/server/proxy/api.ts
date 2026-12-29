@@ -7,6 +7,7 @@
  * (`AddressRefused`).
  */
 import { Data, Effect } from 'effect';
+import { REVEALED } from '@tomatonapp/session-service';
 import { type DevkitResponse, emptyResponseOf, jsonResponseOf, textResponseOf } from '../response.ts';
 import { type Artifact, drawRoomId, type ActionSubmitted, type messageOfFailure, messageOfSessionFailure } from '../../artifacts/artifacts.ts';
 import {
@@ -96,14 +97,14 @@ const requireRoomSession = ({ served, roomId }: { readonly served: Pick<ProxySer
 		}),
 	);
 
-/** The actor `query` names (`?actor=<n>`), an actor's index or -1 for the audience; refused with 400, saying `message`, for anything else. */
+/** The actor `query` names (`?actor=<n>`), an actor's index, -1 for the audience or -2 for the revealed views; refused with 400, saying `message`, for anything else. */
 const readShownActorIndex = ({ query, message }: { readonly query: URLSearchParams; readonly message: string }): Effect.Effect<number, AddressRefused> =>
 	refusingAsBadRequest(readAs({ schema: ShownActorIndexFromQuery, value: query.get('actor'), message }));
 
-/** The response to GET /api/rooms/<room id>/view?actor=<n>: what that actor, or the audience (-1), is shown and may do now, read in the room's line. */
+/** The response to GET /api/rooms/<room id>/view?actor=<n>: what that actor, or the audience (-1), is shown and may do now, or the revealed views (-2) of a session that is over, read in the room's line. */
 export const viewResponseOf = ({ served, roomId, query }: { readonly served: ProxyServed; readonly roomId: string; readonly query: URLSearchParams }): Effect.Effect<DevkitResponse> =>
 	Effect.gen(function* () {
-		const actorIndex = yield* readShownActorIndex({ query, message: "actor is an actor's index, or -1 for the audience" });
+		const actorIndex = yield* readShownActorIndex({ query, message: "actor is an actor's index, -1 for the audience, or -2 for the revealed views" });
 		const read = Effect.gen(function* () {
 			const { session } = yield* requireRoomSession({ served, roomId });
 			return yield* refusingWith(400)(readRoomView({ session, actorIndex }));
@@ -151,12 +152,20 @@ export const sentActionResponseOf = ({ served, roomId, body }: { readonly served
 		return yield* served.sessions.inLine({ roomId, effect: takeSentAction({ served, roomId, sent }) });
 	}).pipe(withRefusalsAsResponses);
 
+/** Refuses, with 400, whoever may be shown nothing of `session` by a socket: an agent, an index that is nobody's, and the revealed views unless the session is over and has some. */
+const checkMayOpenSocket = ({ start, session, actorIndex, message }: Pick<Effect.Success<ReturnType<typeof requireRoomSession>>, 'start' | 'session'> & { readonly actorIndex: number; readonly message: string }): Effect.Effect<void, AddressRefused> => {
+	if (actorIndex === REVEALED) {
+		return refusingWith(400)(readRoomView({ session, actorIndex })).pipe(Effect.asVoid);
+	}
+	return isPersonOrAudience({ actors: start.actors, actorIndex }) ? Effect.void : Effect.fail(new AddressRefused({ status: 400, message }));
+};
+
 /**
  * A request to be upgraded to a socket at
  * GET /api/rooms/<room id>/socket?actor=<n>, read: taken for a person of
- * the room, or the audience (-1), or refused with a status and why (403
- * for another `origin` than the first port's, 404 for no such room, 400 for
- * an actor who is neither). A socket is not held to a page's own origin as a
+ * the room, the audience (-1), or the revealed views (-2) of a session that is
+ * over, or refused with a status and why (403 for another `origin` than the
+ * first port's, 404 for no such room, 400 for anyone else). A socket is not held to a page's own origin as a
  * request is, which is why `origin` is checked here.
  */
 export const readRoomSocketRequest = ({
@@ -175,11 +184,9 @@ export const readRoomSocketRequest = ({
 			return yield* new AddressRefused({ status: 403, message: "a room's socket is opened only by the devkit's own pages" });
 		}
 		const { artifact, start, session } = yield* served.sessions.inLine({ roomId, effect: requireRoomSession({ served, roomId }) });
-		const message = "actor is a person's index, or -1 for the audience";
+		const message = "actor is a person's index, -1 for the audience, or -2 for the revealed views";
 		const actorIndex = yield* readShownActorIndex({ query, message });
-		if (!isPersonOrAudience({ actors: start.actors, actorIndex })) {
-			return yield* new AddressRefused({ status: 400, message });
-		}
+		yield* served.sessions.inLine({ roomId, effect: checkMayOpenSocket({ start, session, actorIndex, message }) });
 		// Read when the socket is taken, in the room's line, as it joins its room (`RoomSockets`).
 		const taken: SocketRequest = {
 			type: 'taken',

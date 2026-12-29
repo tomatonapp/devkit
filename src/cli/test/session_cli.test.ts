@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentActor, type TomatonAction, type SessionRecord, type Seeds } from '@tomatonapp/session-service';
-import { type Draft, pickUp, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
+import { type Draft, ownNumber, pickUp, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openArtifactSession } from '../../artifacts/artifacts.ts';
@@ -29,7 +29,7 @@ vi.setConfig({ testTimeout: 20_000 });
 const USAGE = [
 	'usage: npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
 	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
-	'       npm run tomaton:view -- <room id> <actor index | audience> [--artifacts <dir>]',
+	'       npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]',
 	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
 	'',
 ].join('\n');
@@ -40,6 +40,8 @@ const APP_ID = 'pick-up';
 const OTHER_APP_ID = 'another-pick-up';
 /** The folder of Pick Up with everyone active at once: an agent then submits while the scene waits for a person. */
 const EVERYONE_ACTIVE = 'everyone-active';
+/** The folder of Own Number, which has revealed views. */
+const OWN_NUMBER = 'own-number';
 /** The folder of Pick Up whose agent 1 chooses an action past a limit of `Action`. */
 const PAST_THE_LIMIT = 'past-the-limit';
 /** The folder of an app whose rules have a mistake, in `main.json`. */
@@ -70,6 +72,7 @@ beforeAll(() => {
 	writeRules({ appId: APP_ID, app: pickUp() });
 	writeRules({ appId: OTHER_APP_ID, app: pickUp() });
 	writeRules({ appId: EVERYONE_ACTIVE, app: everyoneActive() });
+	writeRules({ appId: OWN_NUMBER, app: ownNumber() });
 	writeRules({ appId: PAST_THE_LIMIT, app: agentPastTheLimit() });
 	writeRules({ appId: INVALID, app: invalidApp() });
 });
@@ -462,6 +465,21 @@ describe('tomaton:view', () => {
 		expect([live.actorIndex, live.isActive, 'info' in live]).toEqual([-1, false, false]);
 	});
 
+	it('refuses the revealed views while the session goes on, and exits with 1, and prints them for `revealed` once it is over', () => {
+		const room = started({ appFolder: OWN_NUMBER });
+		expect(viewed({ room, typed: ['revealed'] })).toEqual({ exitCode: 1, out: '', err: 'refused: the revealed views are shown only once the session is over\n' });
+		expect(continued({ room, typed: ['0', '{"guess":1}'] }).exitCode).toBe(0);
+		const live = JSON.parse(viewed({ room, typed: ['revealed'] }).out);
+		expect([live.actorIndex, live.views.length, live.isActive, [...live.views[0].views[0].numbers].sort(), live.result.length]).toEqual([-2, 3, false, [1, 2], 2]);
+	});
+
+	it('refuses the revealed views of a session that is over and has none, and exits with 1', () => {
+		const room = started();
+		continued({ room, typed: ['0', FIRST_TAKE_TYPED] });
+		continued({ room, typed: ['0', LAST_TAKE_TYPED] });
+		expect(viewed({ room, typed: ['revealed'] })).toEqual({ exitCode: 1, out: '', err: 'refused: this session has no revealed views: its app gives none\n' });
+	});
+
 	it('prints what an agent actor is shown, and the action it submitted, while everyone is active and the scene waits for the person', () => {
 		const live = JSON.parse(viewed({ room: started({ appFolder: EVERYONE_ACTIVE }), typed: ['1'] }).out);
 		expect([live.actorIndex, live.isActive, live.submittedAction]).toEqual([1, true, take(1)]);
@@ -488,10 +506,10 @@ describe('tomaton:view', () => {
 		expect(run('view', written, 'audience', '--artifacts', artifactDirectory)).toEqual({ exitCode: 2, out: '', err: `${notARoomId(written)}\n${USAGE}` });
 	});
 
-	it('exits with 2 and the usage when the actor is neither an index nor `audience`, or is not given', () => {
+	it('exits with 2 and the usage when the actor is neither an index, `audience` nor `revealed`, or is not given', () => {
 		const room = started();
-		expect(viewed({ room, typed: ['someone'] })).toEqual({ exitCode: 2, out: '', err: `the actor index (or audience) needs a whole number of at least 0\n${USAGE}` });
-		expect(viewed({ room, typed: [] })).toEqual({ exitCode: 2, out: '', err: `give the room id, and the actor index or audience\n${USAGE}` });
+		expect(viewed({ room, typed: ['someone'] })).toEqual({ exitCode: 2, out: '', err: `the actor index (or audience, or revealed) needs a whole number of at least 0\n${USAGE}` });
+		expect(viewed({ room, typed: [] })).toEqual({ exitCode: 2, out: '', err: `give the room id, and the actor index, audience or revealed\n${USAGE}` });
 	});
 });
 

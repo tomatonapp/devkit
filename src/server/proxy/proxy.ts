@@ -8,10 +8,10 @@
  * a page is told (`failingInWords`).
  */
 import { resolve } from 'node:path';
-import { type TomatonAction, AUDIENCE } from '@tomatonapp/session-service';
+import { type TomatonAction, AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { Data, Effect, Schema } from 'effect';
 import { isPlainFileName, listArtifacts, MAX_ROOT_SEED, messageOfFailure, readArtifactStart, requireArtifactInApp, sendArtifactAction, startArtifact } from '../../artifacts/artifacts.ts';
-import type { SessionInDatabase, TimeLimits } from '../../session_in_database.ts';
+import { readSessionShownTo, type SessionInDatabase, type TimeLimits } from '../../session_in_database.ts';
 import type { NewActor } from '../../shared/api_shapes.ts';
 
 /** The folder of an app's rooms, as the artifacts take it: the artifact directory it is in, and its own name, the app id. A room opened here is kept there, and only its rooms are listed and opened. */
@@ -95,9 +95,9 @@ export const readSentAction = Effect.fnUntraced(function* (body: unknown) {
 	return sent;
 });
 
-/** An actor's index, or `AUDIENCE` for the audience, as an address names it (`?actor=<n>`). */
+/** An actor's index, `AUDIENCE` for the audience, or `REVEALED` for the revealed views, as an address names it (`?actor=<n>`). */
 export const ShownActorIndexFromQuery = Schema.Trim.check(Schema.isNonEmpty()).pipe(
-	Schema.decodeTo(Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: AUDIENCE, maximum: Number.MAX_SAFE_INTEGER }))),
+	Schema.decodeTo(Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: REVEALED, maximum: Number.MAX_SAFE_INTEGER }))),
 );
 
 /** Whether `actorIndex` is a person of the room whose session was started with `actors`, or `AUDIENCE`: whom a socket may be opened for, since an agent's views are not shown. */
@@ -150,8 +150,8 @@ export const findRoom = ({ rooms, roomId }: { readonly rooms: RoomsFolder; reado
 /** The rooms in `rooms`, the latest opened first, each that says who takes part. */
 export const listRooms = (rooms: RoomsFolder) => listArtifacts(rooms).pipe(Effect.map((listed) => listed.filter(({ start }) => start !== undefined).reverse()));
 
-/** What actor `actorIndex` of the room's session, or the audience, is shown and may do now, with every view so far. */
-export const readRoomView = ({ session, actorIndex }: { readonly session: SessionInDatabase; readonly actorIndex: number }) => session.service.readLiveSession(actorIndex);
+/** What actor `actorIndex` of the room's session, or the audience, is shown and may do now, with every view so far; or the revealed views, once it is over. */
+export const readRoomView = ({ session, actorIndex }: { readonly session: SessionInDatabase; readonly actorIndex: number }) => readSessionShownTo({ service: session.service, actorIndex });
 
 /** Submits a person's action in the room's session, for the scene they were shown, as a room takes one: once the scene is ready the session is proceeded by its agents, and the live session of each of `listeners` is given in each scene report, or as the session stands when no scene was performed. */
 export const sendRoomAction = ({

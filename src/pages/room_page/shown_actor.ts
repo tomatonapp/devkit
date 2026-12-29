@@ -1,10 +1,10 @@
 /** Whose views a room page shows, read from its address (`?actor=<n>`, the search of the room's route), so that two tabs of one browser are two people. */
-import { type RoomPageData, AUDIENCE } from '../../shared/room_page_data.ts';
+import { type RoomPageData, AUDIENCE, REVEALED } from '../../shared/room_page_data.ts';
 
 /** The id of the element the room page keeps its data in, as JSON, for the tools that drive the page in a browser. */
 export const ROOM_PAGE_DATA_ID = 'room-page-data';
 
-/** The path of the room page of `roomId`, a room of `appId`, showing the views of `actorIndex`, a person's index or -1 for the audience. */
+/** The path of the room page of `roomId`, a room of `appId`, showing the views of `actorIndex`, a person's index, -1 for the audience or -2 for the revealed views. */
 export const roomPagePathOf = ({ appId, roomId, actorIndex }: { readonly appId: string; readonly roomId: string; readonly actorIndex: number }): string =>
 	`/${appId}/room/${roomId}?actor=${actorIndex}`;
 
@@ -14,9 +14,13 @@ export const actorOfSearch = (search: Record<string, unknown>): { readonly actor
 	return typeof actor === 'number' && Number.isInteger(actor) ? { actor } : {};
 };
 
-/** Whether `actorIndex` is a person of the room, or the audience: whose views a page may show. */
-const isShownActor = ({ data, actorIndex }: { readonly data: RoomPageData; readonly actorIndex: number }): boolean => actorIndex === AUDIENCE || data.personIndices.includes(actorIndex);
+/** Whose views a page may show: each person, by index, the audience, and, once the session is over (`isSessionOver`), its revealed views if it has any. An agent's views are not shown. */
+export const shownActorsOf = ({ data, isSessionOver }: { readonly data: RoomPageData; readonly isSessionOver: boolean }): ReadonlyArray<number> => [
+	...data.personIndices,
+	AUDIENCE,
+	...(isSessionOver && data.hasRevealedViews ? [REVEALED] : []),
+];
 
-/** Whose views the page shows: the person the address names (`actor`), or the audience (`-1`), and the page's first for an address that names neither (an agent, nobody, or no actor at all). */
-export const shownOf = ({ data, actor }: { readonly data: RoomPageData; readonly actor: number | undefined }): number =>
-	actor !== undefined && isShownActor({ data, actorIndex: actor }) ? actor : data.firstShown;
+/** Whose views the page shows: those the address names (`actor`), and the page's first for an address that names none the page may show (an agent, nobody, no actor at all, or the revealed views of a session that goes on or has none). */
+export const shownOf = ({ data, actor, isSessionOver }: { readonly data: RoomPageData; readonly actor: number | undefined; readonly isSessionOver: boolean }): number =>
+	actor !== undefined && shownActorsOf({ data, isSessionOver }).includes(actor) ? actor : data.firstShown;

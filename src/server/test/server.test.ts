@@ -155,7 +155,7 @@ describe('what a viewer is sent', () => {
 	});
 
 	/** A live session as an address or a socket sends it. */
-	type Sent = { readonly views: ReadonlyArray<{ readonly views: ReadonlyArray<{ readonly myNumber: number }> }>; readonly info?: { readonly myNumber: number }; readonly submittedAction?: unknown; readonly result?: unknown };
+	type Sent = { readonly views: ReadonlyArray<{ readonly views: ReadonlyArray<{ readonly myNumber: number; readonly numbers: ReadonlyArray<number> }> }>; readonly info?: { readonly myNumber: number }; readonly submittedAction?: unknown; readonly result?: unknown };
 
 	/** The server's response to `body` sent to `path`, as JSON, and undefined when it is empty. */
 	const post = async ({ path, body }: { readonly path: string; readonly body: unknown }) => {
@@ -184,6 +184,30 @@ describe('what a viewer is sent', () => {
 	const numbersIn = (sent: ReadonlyArray<Sent>): ReadonlyArray<number> => [
 		...new Set(sent.flatMap(({ views, info }) => [...views.flatMap((entry) => entry.views.map(({ myNumber }) => myNumber)), ...(info === undefined ? [] : [info.myNumber])])),
 	];
+
+	/** Every number the revealed views among `sent` show as someone's, in actor order; an empty list for views of anyone else. */
+	const revealedIn = (sent: ReadonlyArray<Sent>) => sent.flatMap(({ views }) => views.flatMap((entry) => entry.views.flatMap(({ numbers }) => numbers)));
+
+	it('is never the revealed views while the session goes on, which its address and its socket refuse, and is every number of them once it is over', async () => {
+		const { roomId } = (await post({ path: '/api/rooms', body: { actors: [{ type: 'person' }, { type: 'person' }], rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 2 }) } })).body;
+		const sockets = [0, 1, -1].map((viewer) => openSocket({ roomId, viewer }));
+		await Promise.all(sockets.map(({ opened }) => opened));
+		const viewOf = (viewer: number) => fetch(`${shown.apiOrigin}/api/rooms/${roomId}/view?actor=${viewer}`);
+		const refusedSocket = openSocket({ roomId, viewer: -2 });
+		await refusedSocket.closed;
+		expect([(await viewOf(-2)).status, refusedSocket.sent]).toEqual([400, []]);
+		for (const actorIndex of [0, 1]) {
+			await post({ path: `/api/rooms/${roomId}/actions`, body: { actorIndex, scene: 1, action: guess(101) } });
+		}
+		await Promise.all(sockets.map(({ closed }) => closed));
+		expect(sockets.map(({ sent }) => revealedIn(sent))).toEqual([[], [], []]);
+
+		const revealedSocket = openSocket({ roomId, viewer: -2 });
+		await revealedSocket.closed;
+		const dealt = sockets.slice(0, 2).flatMap(({ sent }) => numbersIn(sent));
+		expect(revealedIn(revealedSocket.sent)).toEqual([...dealt, ...dealt, ...dealt]);
+		expect(revealedIn([await (await viewOf(-2)).json()])).toEqual([...dealt, ...dealt, ...dealt]);
+	});
 
 	it("is theirs alone, on the socket and at the view's address: an actor's page never gets another's views, info or action, and the audience's gets the audience's views, no info and no action", async () => {
 		const persons = [{ type: 'person' }, { type: 'person' }, { type: 'person' }];

@@ -14,6 +14,8 @@ const ROOM: Partial<RoomPageData> = {
 	frameAddress: 'http://localhost:5182/',
 	picturesAddress: 'http://localhost:5182/metadata/images/',
 	firstShown: 1,
+	isSessionOver: false,
+	hasRevealedViews: false,
 };
 
 describe('the routes', () => {

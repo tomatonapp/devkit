@@ -12,28 +12,36 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TopNav, TopNavHeading } from '@astryxdesign/core/TopNav';
 import type { ReactNode } from 'react';
-import { type RoomPageData, AUDIENCE } from '../../shared/room_page_data.ts';
-import { roomPagePathOf } from './shown_actor.ts';
+import { type RoomPageData, AUDIENCE, REVEALED } from '../../shared/room_page_data.ts';
+import { roomPagePathOf, shownActorsOf } from './shown_actor.ts';
 
 /** The name of whose views are shown, as the bar says it. */
-const shownNameOf = ({ data, shown }: { readonly data: RoomPageData; readonly shown: number }): string =>
-	shown === AUDIENCE ? 'The audience' : `Actor ${shown}: ${data.names[shown] ?? ''}`;
+const shownNameOf = ({ data, shown }: { readonly data: RoomPageData; readonly shown: number }): string => {
+	switch (shown) {
+		case AUDIENCE:
+			return 'The audience';
+		case REVEALED:
+			return 'Everything revealed';
+		default:
+			return `Actor ${shown}: ${data.names[shown] ?? ''}`;
+	}
+};
 
-/** Whose views a page may show: each person, by index, and the audience. An agent's views are not shown. */
-const shownActorsOf = (data: RoomPageData): ReadonlyArray<number> => [...data.personIndices, AUDIENCE];
+/** What the menu of whose views are shown is drawn from: the room, whose views are shown, and whether its session is over. */
+type ShownActorMenuDrawn = { readonly data: RoomPageData; readonly shown: number; readonly isSessionOver: boolean };
 
-/** The rows of the menu of whose views are shown: a link to the page of each person and of the audience, the one shown marked. */
-export const shownActorItemsOf = ({ data, shown }: { readonly data: RoomPageData; readonly shown: number }): Array<DropdownMenuOption> =>
-	shownActorsOf(data).map((actorIndex) => ({
+/** The rows of the menu of whose views are shown: a link to the page of each person, of the audience, and of the revealed views once the session is over, if it has any, the one shown marked. */
+export const shownActorItemsOf = ({ data, shown, isSessionOver }: ShownActorMenuDrawn): Array<DropdownMenuOption> =>
+	shownActorsOf({ data, isSessionOver }).map((actorIndex) => ({
 		label: shownNameOf({ data, shown: actorIndex }),
 		href: roomPagePathOf({ appId: data.appId, roomId: data.roomId, actorIndex }),
 		...(actorIndex === shown ? { icon: <Icon icon="check" /> } : {}),
 	}));
 
 /** Whose views are shown, and the menu that goes to another's; `data-actor` says whose, for the tools that drive the page. */
-const ShownActorMenu = ({ data, shown }: { readonly data: RoomPageData; readonly shown: number }): ReactNode => (
+const ShownActorMenu = ({ data, shown, isSessionOver }: ShownActorMenuDrawn): ReactNode => (
 	<div id="shown-actor" data-actor={shown}>
-		<DropdownMenu button={{ label: `Shown as ${shownNameOf({ data, shown })}`, variant: 'ghost' }} items={shownActorItemsOf({ data, shown })} />
+		<DropdownMenu button={{ label: `Shown as ${shownNameOf({ data, shown })}`, variant: 'ghost' }} items={shownActorItemsOf({ data, shown, isSessionOver })} />
 	</div>
 );
 
@@ -50,16 +58,18 @@ const RoomStatus = ({ standing, isSocketOpen }: { readonly standing: string; rea
 	</div>
 );
 
-/** The bar of the room of `data`, showing the views of `shown`, with where the session stands (`standing`), whether its socket is open, and `notice`, why the proxy did not take an action, when it did not. */
+/** The bar of the room of `data`, showing the views of `shown`, with whether the session is over (`isSessionOver`) and where it stands (`standing`), whether its socket is open, and `notice`, why the proxy did not take an action, when it did not. */
 export const RoomBar = ({
 	data,
 	shown,
+	isSessionOver,
 	standing,
 	isSocketOpen,
 	notice,
 }: {
 	readonly data: RoomPageData;
 	readonly shown: number;
+	readonly isSessionOver: boolean;
 	readonly standing: string;
 	readonly isSocketOpen: boolean;
 	readonly notice: string;
@@ -70,7 +80,7 @@ export const RoomBar = ({
 			heading={<TopNavHeading superheading="All rooms" superheadingHref="/" heading={data.title} subheading={`Room ${data.roomId}`} />}
 			endContent={<RoomStatus standing={standing} isSocketOpen={isSocketOpen} />}
 		>
-			<ShownActorMenu data={data} shown={shown} />
+			<ShownActorMenu data={data} shown={shown} isSessionOver={isSessionOver} />
 		</TopNav>
 		<Text as="p" className="development" type="supporting" color="secondary">
 			For development: this page shows any person's own view, which a real room never would.

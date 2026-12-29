@@ -7,9 +7,9 @@ The proxy opens a room, reads a view and sends an action over the artifacts of t
 | Address | Does | Responses |
 |---|---|---|
 | `POST /api/rooms` | opens a room | 201 with its room id, and `message` when its session failed at once; 400 with `message` when the app has a mistake or does not take those actors |
-| `GET /api/rooms/<room id>/view?actor=<n>` | a `LiveSession` with every view so far, for the tools that drive the room page in a browser | |
+| `GET /api/rooms/<room id>/view?actor=<n>` | a `LiveSession` with every view so far, for the tools that drive the room page in a browser; -2 for the revealed views | 400 for -2 while the session goes on, or when it has none |
 | `POST /api/rooms/<room id>/actions` | sends `{ actorIndex, scene, action }` | 204 when taken; 400 with `message` when not; 404 for no such room; 409 when taken and the session then failed. An action that does not fit the app's `Action` is not taken, and `message` says where and why |
-| `GET /api/rooms/<room id>/socket?actor=<n>` | a room's socket, for a person's index or -1 | 403 for another `Origin`; 404 for no such room; 400 for an index that is neither; 426 for a request that asks for no WebSocket |
+| `GET /api/rooms/<room id>/socket?actor=<n>` | a room's socket, for a person's index, -1, or -2 for the revealed views | 403 for another `Origin`; 404 for no such room; 400 for any other index, and for -2 while the session goes on or when it has none; 426 for a request that asks for no WebSocket |
 
 ## Where things are
 

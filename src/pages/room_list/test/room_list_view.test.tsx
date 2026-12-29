@@ -34,7 +34,7 @@ describe('RoomList', () => {
 		expect(html.match(/>Who is actor \d<\/label>/gu)).toEqual(['>Who is actor 1</label>', '>Who is actor 2</label>']);
 		expect(html.match(/role="combobox"[^>]*><span [^>]*>A person<\/span>/gu)).toHaveLength(1);
 		expect(html.match(/role="combobox"[^>]*><span [^>]*>Agent: Takes the most<\/span>/gu)).toHaveLength(1);
-		expect(html).toMatch(/<input id="root-seeds" [^>]*placeholder="drawn at random"/u);
+		expect(html).toMatch(/<input [^>]*id="root-seeds" [^>]*placeholder="drawn at random"/u);
 		expect(html).toContain('each a whole number from 0 to 4294967295');
 		expect(html).toContain('<form id="new-room">');
 		expect(html).toMatch(/<button type="submit" [^>]*data-variant="primary"[^>]*>.*?Open the room<\/span>/u);

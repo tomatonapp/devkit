@@ -4,6 +4,9 @@ import type { LocaleDirectory, RoomActor } from '@tomatonapp/session-controller'
 /** Whose views the audience sees: no actor's. */
 export const AUDIENCE = -1;
 
+/** Who asks for the revealed views of a session that is over, the session with everything in it: no actor. */
+export const REVEALED = -2;
+
 /** What an app says in one locale directory, as the room page is given it: what the session controller reads, and the description, which the page shows itself. */
 export type RoomPageLocaleDirectory = LocaleDirectory & {
 	/** The description, in Markdown. */
@@ -36,4 +39,8 @@ export type RoomPageData = {
 	readonly picturesAddress: string;
 	/** Whose views are shown when the address names nobody: the first person the scene waits for, or the first person, or the audience. */
 	readonly firstShown: number;
+	/** Whether the session was over when the page asked. */
+	readonly isSessionOver: boolean;
+	/** Whether the session has revealed views, which the page offers once it is over. */
+	readonly hasRevealedViews: boolean;
 };

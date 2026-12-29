@@ -8,7 +8,7 @@ const program = fileURLToPath(new URL('../session_view.ts', import.meta.url));
 describe('tomaton:view', () => {
 	it('runs its own command: with nothing typed after it, it says what that command needs, with the usage, and ends with 2', () => {
 		const ran = spawnSync(process.execPath, [program], { encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } });
-		expect([ran.status, ran.stdout, ran.stderr.split('\n')[0]]).toEqual([2, '', 'give the room id, and the actor index or audience']);
+		expect([ran.status, ran.stdout, ran.stderr.split('\n')[0]]).toEqual([2, '', 'give the room id, and the actor index, audience or revealed']);
 		expect(ran.stderr).toContain('usage: npm run tomaton:start -- ');
 	});
 });

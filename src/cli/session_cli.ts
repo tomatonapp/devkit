@@ -7,7 +7,7 @@
  *
  *   npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
  *   npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]      (session_continue.ts)
- *   npm run tomaton:view -- <room id> <actor index | audience> [--artifacts <dir>]               (session_view.ts)
+ *   npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]               (session_view.ts)
  *   npm run tomaton:record -- <room id> [--artifacts <dir>]                                      (session_record.ts)
  *
  * An app needs no more than its `manifest.json` and its `schema/` to be run
@@ -19,7 +19,7 @@
  * applied before the failure is kept), and 2 when the command was not
  * understood.
  */
-import { type TomatonAction, type SessionFailure, type SessionRecord, toJsonLines, type SceneReport, AUDIENCE } from '@tomatonapp/session-service';
+import { type TomatonAction, type SessionFailure, type SessionRecord, toJsonLines, type SceneReport, AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { Console, Data, Effect, Schema } from 'effect';
 import {
 	type Artifact,
@@ -38,12 +38,12 @@ import {
 	startArtifact,
 } from '../artifacts/artifacts.ts';
 import { isAgentNumberWritten } from '../artifacts/session_files.ts';
-import type { SessionInDatabase } from '../session_in_database.ts';
+import { readSessionShownTo, type SessionInDatabase } from '../session_in_database.ts';
 
 const USAGE = [
 	'usage: npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
 	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
-	'       npm run tomaton:view -- <room id> <actor index | audience> [--artifacts <dir>]',
+	'       npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]',
 	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
 ].join('\n');
 
@@ -54,6 +54,8 @@ export type SessionCommand = 'start' | 'continue' | 'view' | 'record';
 const PERSON_WORD = 'person';
 /** The word `tomaton:view` is given for someone not taking part, in place of an actor index. */
 const AUDIENCE_WORD = 'audience';
+/** The word typed for the revealed views of a session that is over. */
+const REVEALED_WORD = 'revealed';
 
 const SEED_OPTION = '--seed';
 const ARTIFACTS_OPTION = '--artifacts';
@@ -174,22 +176,30 @@ const readContinueWords = Effect.fn(function* (words: ReadonlyArray<string>) {
 	return asked;
 });
 
-/** What `tomaton:view` was asked; `actorIndex` is `AUDIENCE` for someone not taking part. */
+/** What `tomaton:view` was asked; `actorIndex` is `AUDIENCE` for someone not taking part, and `REVEALED` for the revealed views. */
 interface ViewAsked {
 	readonly artifactDirectory: string;
 	readonly roomId: string;
 	readonly actorIndex: number;
 }
 
-/** The actor index typed for `tomaton:view`: a whole number, or `AUDIENCE` for `audience`. */
-const readViewedActor = (written: string | undefined) =>
-	written === AUDIENCE_WORD ? Effect.succeed(AUDIENCE) : requireWholeNumber({ what: `the actor index (or ${AUDIENCE_WORD})`, written, atLeast: 0 });
+/** The actor index typed for `tomaton:view`: a whole number, `AUDIENCE` for `audience`, or `REVEALED` for `revealed`. */
+const readViewedActor = (written: string | undefined) => {
+	switch (written) {
+		case AUDIENCE_WORD:
+			return Effect.succeed(AUDIENCE);
+		case REVEALED_WORD:
+			return Effect.succeed(REVEALED);
+		default:
+			return requireWholeNumber({ what: `the actor index (or ${AUDIENCE_WORD}, or ${REVEALED_WORD})`, written, atLeast: 0 });
+	}
+};
 
 const readViewWords = Effect.fn(function* (words: ReadonlyArray<string>) {
 	const { positionalWords, optionValues } = yield* readTyped({ words, options: [ARTIFACTS_OPTION] });
 	const [writtenRoomId, writtenActor, ...more] = positionalWords;
 	if (writtenRoomId === undefined || writtenActor === undefined || more.length > 0) {
-		return yield* misused(`give the room id, and the actor index or ${AUDIENCE_WORD}`);
+		return yield* misused(`give the room id, and the actor index, ${AUDIENCE_WORD} or ${REVEALED_WORD}`);
 	}
 	const roomId = yield* requireRoomIdWord(writtenRoomId);
 	const actorIndex = yield* readViewedActor(writtenActor);
@@ -273,10 +283,10 @@ const continueAndReport = Effect.fn(function* ({ artifactDirectory, roomId, acto
 	yield* reportThen({ sceneReports, session, names: yield* namesOfArtifact(artifact) });
 });
 
-/** Does what `tomaton:view` was asked: prints, as JSON, what the actor is shown and may do now. */
+/** Does what `tomaton:view` was asked: prints, as JSON, what the actor is shown and may do now, or the revealed views of a session that is over. */
 const printLiveSession = Effect.fn(function* ({ artifactDirectory, roomId, actorIndex }: ViewAsked) {
 	const session = yield* openArtifactSession({ artifact: yield* requireArtifact({ artifactDirectory, roomId }) });
-	yield* Console.log(JSON.stringify(yield* session.service.readLiveSession(actorIndex), null, '\t'));
+	yield* Console.log(JSON.stringify(yield* readSessionShownTo({ service: session.service, actorIndex }), null, '\t'));
 });
 
 /** Does what `tomaton:record` was asked: prints the room's record so far as JSON Lines, with the `secret` line last once the session is over. */

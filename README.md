@@ -120,7 +120,7 @@ The command line proceeds a session one action at a time, kept as a room between
 |---|---|
 | `npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>]` | starts a session as a room and proceeds it; with an agent as every actor it proceeds the whole session |
 | `npm run tomaton:continue -- <room id> <actor index> <action as JSON>` | submits a person's action for the scene the session is at, and proceeds the session once the scene is ready |
-| `npm run tomaton:view -- <room id> <actor index \| audience>` | prints one actor's `LiveSession` as JSON |
+| `npm run tomaton:view -- <room id> <actor index \| audience \| revealed>` | prints one actor's `LiveSession` as JSON; `revealed`, everything, once the session is over and if the app has revealed views |
 | `npm run tomaton:record -- <room id>` | prints the record so far as JSON Lines, with the `secret` line last once the session is over |
 
 - Each takes `--artifacts <dir>`.

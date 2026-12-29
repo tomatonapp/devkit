@@ -6,10 +6,11 @@
  * Whose views is the route's search (`?actor=<n>`), declared here and
  * nowhere else. The room's data is the same whoever is shown, so the loader
  * does not depend on the search, and going to another actor's views asks
- * for nothing again.
+ * for nothing again. That the session is over is kept here, above the room
+ * page of one actor, so that its revealed views may be gone to once it is.
  */
 import { createFileRoute } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import type { RoomPageData } from '../../../../shared/room_page_data.ts';
 import { requestRoomPageData } from '../../../page_data_request.ts';
 import { loadPageData, NoPage, type PageLoaded, PageFailed } from '../../../page_loading.tsx';
@@ -34,10 +35,13 @@ function RoomRoutePage(): ReactNode {
 	const loaded = Route.useLoaderData();
 	const { actor } = Route.useSearch();
 	const { pageOrigin, httpClientLayer } = Route.useRouteContext();
+	const [hasEnded, setHasEnded] = useState(false);
+	const onSessionOver = useCallback(() => setHasEnded(true), []);
 	if ('message' in loaded) {
 		return <NoPage message={loaded.message} />;
 	}
 	const { data } = loaded;
-	const shown = shownOf({ data, actor });
-	return <RoomPage key={`${data.roomId} ${shown}`} data={data} shown={shown} pageOrigin={pageOrigin} httpClientLayer={httpClientLayer} />;
+	const isSessionOver = data.isSessionOver || hasEnded;
+	const shown = shownOf({ data, actor, isSessionOver });
+	return <RoomPage key={`${data.roomId} ${shown}`} data={data} shown={shown} isSessionOver={isSessionOver} onSessionOver={onSessionOver} pageOrigin={pageOrigin} httpClientLayer={httpClientLayer} />;
 }
