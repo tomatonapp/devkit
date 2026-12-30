@@ -1,0 +1,2 @@
+/** The countdown of an async room, between its opening and the first tick of its session, in seconds: what the form offers and the server holds a room to. The least leaves everyone's page time to load its frame, which is also what a room is given when nothing else is asked for, and the most keeps nobody waiting for longer than a minute. */
+export const COUNTDOWN_SECONDS = { min: 5, max: 60, whenNotGiven: 5 } as const;

@@ -1,4 +1,4 @@
-/** Whose views the room page shows: the person its address names, or the audience, read from the address's search; and the address that names them. */
+/** Whose views the room page shows: the actor its address names, or the audience, read from the address's search; and the address that names them. */
 import { describe, expect, it } from 'vitest';
 import type { RoomPageData } from '../../../shared/room_page_data.ts';
 import { actorOfSearch, roomPagePathOf, shownActorsOf, shownOf } from '../shown_actor.ts';
@@ -24,11 +24,16 @@ describe('actorOfSearch', () => {
 });
 
 describe('shownActorsOf', () => {
-	it('is each person and the audience, and the revealed views once the session is over, of a session that has them alone', () => {
+	it('is each person and the audience while the session goes on, and once it is over each actor in order, the audience, and the revealed views of a session that has them', () => {
 		const without = { ...DATA, hasRevealedViews: false };
 		expect(shownActorsOf({ data: DATA, isSessionOver: false })).toEqual([0, 2, -1]);
-		expect(shownActorsOf({ data: DATA, isSessionOver: true })).toEqual([0, 2, -1, -2]);
-		expect(shownActorsOf({ data: without, isSessionOver: true })).toEqual([0, 2, -1]);
+		expect(shownActorsOf({ data: DATA, isSessionOver: true })).toEqual([0, 1, 2, -1, -2]);
+		expect(shownActorsOf({ data: without, isSessionOver: true })).toEqual([0, 1, 2, -1]);
+	});
+
+	it('is each person and the audience in an async room, and each agent and the revealed view too once its session is over', () => {
+		const asyncData = { type: 'async', names: ['Ann', 'Bo', 'Cy'], personIndices: [0, 2], firstShown: 0 } as unknown as RoomPageData;
+		expect([true, false].map((isSessionOver) => shownActorsOf({ data: asyncData, isSessionOver }))).toEqual([[0, 1, 2, -1, -2], [0, 2, -1]]);
 	});
 });
 
@@ -42,8 +47,8 @@ describe('shownOf', () => {
 		expect(shownOf({ data: DATA, actor: -1, isSessionOver: true })).toBe(-1);
 	});
 
-	it("is the page's first for an address that names an agent, whose views are not shown", () => {
-		expect(shownOf({ data: DATA, actor: 1, isSessionOver: true })).toBe(0);
+	it("is the agent the address names once the session is over, and the page's first while it goes on", () => {
+		expect([true, false].map((isSessionOver) => shownOf({ data: DATA, actor: 1, isSessionOver }))).toEqual([1, 0]);
 	});
 
 	it("is the page's first for an address that names nobody, or no actor at all", () => {

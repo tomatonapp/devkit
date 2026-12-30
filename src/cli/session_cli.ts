@@ -5,10 +5,15 @@
  * session. Each command is a program of its own, which runs it
  * (`runSessionCommand`):
  *
- *   npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
+ *   npm run tomaton:start -- <app folder> <actor>... [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
  *   npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]      (session_continue.ts)
  *   npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]               (session_view.ts)
  *   npm run tomaton:record -- <room id> [--artifacts <dir>]                                      (session_record.ts)
+ *
+ * What is typed is read here, for a session of either type, and what is done
+ * for a sync one; an async one's is in `async_session_commands.ts`. Of an async
+ * app a whole session is run at once, among agents alone, so `tomaton:continue`
+ * is none of its.
  *
  * An app needs no more than its `manifest.json` and its `schema/` to be run
  * here. Every action runs in a process of its own, from what the artifact keeps,
@@ -19,7 +24,7 @@
  * applied before the failure is kept), and 2 when the command was not
  * understood.
  */
-import { type TomatonAction, type SessionFailure, type SessionRecord, toJsonLines, type SceneReport, AUDIENCE, REVEALED } from '@tomatonapp/session-service';
+import { type TomatonAction, type SessionRecord, toJsonLines, type SceneReport, AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { Console, Data, Effect, Schema } from 'effect';
 import {
 	type Artifact,
@@ -37,11 +42,13 @@ import {
 	sendArtifactAction,
 	startArtifact,
 } from '../artifacts/artifacts.ts';
-import { isAgentNumberWritten } from '../artifacts/session_files.ts';
+import { isAgentNumberWritten, readAppManifest, SyncSessionHasNoClock } from '../artifacts/session_files.ts';
 import { readSessionShownTo, type SessionInDatabase } from '../session_in_database.ts';
+import { printAsyncRecord, printAsyncSession, startAsyncAndReport } from './async_session_commands.ts';
+import { CommandRefused, headlineOf, SessionFailed, type StartAsked } from './session_words.ts';
 
 const USAGE = [
-	'usage: npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
+	'usage: npm run tomaton:start -- <app folder> <actor>... [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]',
 	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
 	'       npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]',
 	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
@@ -57,13 +64,12 @@ const AUDIENCE_WORD = 'audience';
 /** The word typed for the revealed views of a session that is over. */
 const REVEALED_WORD = 'revealed';
 
+/** How long a session of an async app lasts, in seconds. */
+const SESSION_SECONDS_OPTION = '--session-seconds';
 const SEED_OPTION = '--seed';
 const ARTIFACTS_OPTION = '--artifacts';
 
 class Misused extends Data.TaggedError('Misused')<{ readonly reason: string }> {}
-
-/** The session failed, which ended it: why. What was applied before it is kept. */
-class SessionFailed extends Data.TaggedError('SessionFailed')<{ readonly failure: SessionFailure }> {}
 
 const misused = (reason: string) => Effect.fail(new Misused({ reason }));
 
@@ -122,22 +128,24 @@ const readActorWord = (word: string) => {
 	return isAgentNumberWritten(word) ? Effect.succeed<GivenActor>({ type: 'agent', id: word }) : misused(`"${word}" is no actor: an actor is \`${PERSON_WORD}\`, or the number of an agent, from 0`);
 };
 
-/** What `tomaton:start` was asked; `rootSeeds` is `undefined` for root seeds drawn at random. */
-interface StartAsked {
-	readonly appDirectory: string;
-	readonly actors: ReadonlyArray<GivenActor>;
-	readonly rootSeeds: ReadonlyArray<number> | undefined;
-	readonly artifactDirectory: string;
-}
+/** The length typed after `--session-seconds`, or `undefined` when the option was not typed. Whether the app takes it is not checked here. */
+const readSessionSeconds = (optionValues: ReadonlyMap<string, string | undefined>) =>
+	optionValues.has(SESSION_SECONDS_OPTION) ? requireWholeNumber({ what: SESSION_SECONDS_OPTION, written: optionValues.get(SESSION_SECONDS_OPTION), atLeast: 1 }) : Effect.succeed(undefined);
 
 const readStartWords = Effect.fn(function* (words: ReadonlyArray<string>) {
-	const { positionalWords, optionValues } = yield* readTyped({ words, options: [SEED_OPTION, ARTIFACTS_OPTION] });
+	const { positionalWords, optionValues } = yield* readTyped({ words, options: [SESSION_SECONDS_OPTION, SEED_OPTION, ARTIFACTS_OPTION] });
 	const [appDirectory, ...actorWords] = positionalWords;
 	if (appDirectory === undefined || actorWords.length === 0) {
 		return yield* misused(`give the app's folder, then \`${PERSON_WORD}\` or the number of an agent for each actor`);
 	}
 	const actors = yield* Effect.forEach(actorWords, (word) => readActorWord(word));
-	const asked: StartAsked = { appDirectory, actors, rootSeeds: yield* readRootSeeds(optionValues), artifactDirectory: yield* requireArtifactDirectory(optionValues) };
+	const asked: StartAsked = {
+		appDirectory,
+		actors,
+		rootSeeds: yield* readRootSeeds(optionValues),
+		artifactDirectory: yield* requireArtifactDirectory(optionValues),
+		sessionSeconds: yield* readSessionSeconds(optionValues),
+	};
 	return asked;
 });
 
@@ -260,16 +268,21 @@ const reportThen = ({ sceneReports, session, names }: { readonly sceneReports: R
 		}
 	});
 
-/** The first line `tomaton:start` prints: the app, the actors, the room and where its artifact is kept. It says whether the root seeds were given or drawn at random, and never the seeds themselves, which a person taking part must not see. */
-const headlineOf = ({ names, rootSeeds, artifact }: { readonly names: ReadonlyArray<string>; readonly rootSeeds: ReadonlyArray<number> | undefined; readonly artifact: Artifact }): string =>
-	`${artifact.appId}: ${names.join(', ')}, ${rootSeeds === undefined ? 'root seeds drawn at random' : 'root seeds given'}, room ${artifact.roomId}, kept in ${artifact.directory}`;
-
-/** Does what `tomaton:start` was asked: starts the session as a new artifact, proceeds it as far as its agents take it, and says where it stands. */
-const startAndReport = Effect.fn(function* ({ appDirectory, actors, rootSeeds, artifactDirectory }: StartAsked) {
+/** Starts a session of a sync app as a new artifact, proceeds it as far as its agents take it, and says where it stands. A length is refused, which it has none of. */
+const startSyncAndReport = Effect.fn(function* ({ appDirectory, actors, rootSeeds, artifactDirectory, sessionSeconds }: StartAsked) {
+	if (sessionSeconds !== undefined) {
+		return yield* new SyncSessionHasNoClock();
+	}
 	const { artifact, session, sceneReports } = yield* startArtifact({ appDirectory, actors, rootSeeds, artifactDirectory });
 	const names = actorNamesOf(actors);
 	yield* Console.log(headlineOf({ names, rootSeeds, artifact }));
 	yield* reportThen({ sceneReports, session, names });
+});
+
+/** Does what `tomaton:start` was asked, by the type of the app: of a sync one a session as far as its agents take it, and of an async one a whole session. */
+const startAndReport = Effect.fn(function* (asked: StartAsked) {
+	const { type } = yield* readAppManifest(asked.appDirectory);
+	return yield* type === 'async' ? startAsyncAndReport(asked) : startSyncAndReport(asked);
 });
 
 /** The names of the actors of a room's artifact, as the command line gives them; none when it does not say who takes part. */
@@ -278,6 +291,9 @@ const namesOfArtifact = (artifact: Artifact) => readArtifactStart(artifact).pipe
 /** Does what `tomaton:continue` was asked: submits the action in the session of the room's artifact, for the scene the session is at, proceeds it, and says where it stands. */
 const continueAndReport = Effect.fn(function* ({ artifactDirectory, roomId, actorIndex, action }: ContinueAsked) {
 	const artifact = yield* requireArtifact({ artifactDirectory, roomId });
+	if ((yield* readArtifactStart(artifact))?.type === 'async') {
+		return yield* new CommandRefused({ message: "an async session takes no action from the command line: it goes on by the clock, and a person takes part in it on the devkit's pages" });
+	}
 	const session = yield* openArtifactSession({ artifact });
 	const { sceneReports } = yield* sendArtifactAction({ session, actorIndex, action });
 	yield* reportThen({ sceneReports, session, names: yield* namesOfArtifact(artifact) });
@@ -285,13 +301,23 @@ const continueAndReport = Effect.fn(function* ({ artifactDirectory, roomId, acto
 
 /** Does what `tomaton:view` was asked: prints, as JSON, what the actor is shown and may do now, or the revealed views of a session that is over. */
 const printLiveSession = Effect.fn(function* ({ artifactDirectory, roomId, actorIndex }: ViewAsked) {
-	const session = yield* openArtifactSession({ artifact: yield* requireArtifact({ artifactDirectory, roomId }) });
+	const artifact = yield* requireArtifact({ artifactDirectory, roomId });
+	const start = yield* readArtifactStart(artifact);
+	if (start?.type === 'async') {
+		return yield* printAsyncSession({ artifact, start, actorIndex });
+	}
+	const session = yield* openArtifactSession({ artifact });
 	yield* Console.log(JSON.stringify(yield* readSessionShownTo({ service: session.service, actorIndex }), null, '\t'));
 });
 
 /** Does what `tomaton:record` was asked: prints the room's record so far as JSON Lines, with the `secret` line last once the session is over. */
 const printRecord = Effect.fn(function* ({ artifactDirectory, roomId }: RecordAsked) {
-	const session = yield* openArtifactSession({ artifact: yield* requireArtifact({ artifactDirectory, roomId }) });
+	const artifact = yield* requireArtifact({ artifactDirectory, roomId });
+	const start = yield* readArtifactStart(artifact);
+	if (start?.type === 'async') {
+		return yield* printAsyncRecord({ artifact, start });
+	}
+	const session = yield* openArtifactSession({ artifact });
 	const record = yield* session.service.readRecord();
 	yield* Effect.sync(() => process.stdout.write(toJsonLines(record)));
 });
@@ -310,16 +336,26 @@ const runCommand = Effect.fn(function* ({ command, words }: { readonly command: 
 	}
 });
 
-/** Runs `command` with the `words` typed after it, as the program of that command, and ends the process with its exit code. */
-export const runSessionCommand = async ({ command, words }: { readonly command: SessionCommand; readonly words: ReadonlyArray<string> }): Promise<never> => {
+/** Passes over that the reader of what is printed closed before its end, as `head` does, so that the command still ends quietly. Any other error of `process.stdout` is thrown. */
+const passOverClosedReader = (): void => {
+	process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+		if (error.code !== 'EPIPE') {
+			throw error;
+		}
+	});
+};
+
+/** Runs `command` with the `words` typed after it, as the program of that command, and sets the exit code the process ends with. It does not end the process, which would cut off what a pipe has yet to take: the process ends by itself once everything is written. */
+export const runSessionCommand = async ({ command, words }: { readonly command: SessionCommand; readonly words: ReadonlyArray<string> }): Promise<void> => {
 	const main = runCommand({ command, words }).pipe(
 		Effect.as(0),
 		Effect.catchTag('Misused', ({ reason }) => Console.error(`${reason}\n${USAGE}`).pipe(Effect.as(2))),
 		Effect.catchTag('SessionFailed', ({ failure }) => Console.error(messageOfSessionFailure(failure)).pipe(Effect.as(1))),
+		Effect.catchTag('CommandRefused', ({ message }) => Console.error(`refused: ${message}`).pipe(Effect.as(1))),
 		Effect.catch((failure) => Console.error(messageOfFailure(failure)).pipe(Effect.as(1))),
 	);
 	// `npm run` moves to the folder of the package.json; paths are meant from where the command was typed, so the process works from there.
 	process.chdir(process.env.INIT_CWD ?? process.cwd());
-	// The tables of a new room are made by Drizzle's migrator, which answers with a promise; nothing else waits.
-	process.exit(await Effect.runPromise(main));
+	passOverClosedReader();
+	process.exitCode = await Effect.runPromise(main);
 };

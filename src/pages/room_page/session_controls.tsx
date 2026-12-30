@@ -115,8 +115,20 @@ const IntervalChoice = ({ secondsBetweenViews, onInterval }: { readonly secondsB
 	/>
 );
 
+/** The button that turns the sound on and off. */
+export const SoundSwitch = ({ isSoundOn, onSoundSwitch }: { readonly isSoundOn: boolean; readonly onSoundSwitch: () => void }): ReactNode => (
+	<ToggleButton
+		className="control control-sound"
+		label="Sound"
+		icon={<Icon icon={SoundOffIcon} />}
+		pressedIcon={<Icon icon={SoundOnIcon} />}
+		isPressed={isSoundOn}
+		onPressedChange={() => onSoundSwitch()}
+	/>
+);
+
 /** The choice of the person's locale, among those the room page offers, whatever locales the app has. */
-const LocaleChoice = ({ locale, onLocale }: { readonly locale: RoomPageLocale; readonly onLocale: (locale: RoomPageLocale) => void }): ReactNode => (
+export const LocaleChoice = ({ locale, onLocale }: { readonly locale: RoomPageLocale; readonly onLocale: (locale: RoomPageLocale) => void }): ReactNode => (
 	<Selector
 		id="locale"
 		containerClassName="locale"
@@ -149,14 +161,7 @@ export const SessionControls = ({
 		<CommandButtons playback={playback} onCommand={controlHandlers.onCommand} />
 		<Seek playback={playback} onSeek={controlHandlers.onSeek} />
 		<IntervalChoice secondsBetweenViews={playback.secondsBetweenViews} onInterval={controlHandlers.onInterval} />
-		<ToggleButton
-			className="control control-sound"
-			label="Sound"
-			icon={<Icon icon={SoundOffIcon} />}
-			pressedIcon={<Icon icon={SoundOnIcon} />}
-			isPressed={isSoundOn}
-			onPressedChange={() => controlHandlers.onSoundSwitch()}
-		/>
+		<SoundSwitch isSoundOn={isSoundOn} onSoundSwitch={controlHandlers.onSoundSwitch} />
 		<LocaleChoice locale={locale} onLocale={onLocale} />
 		{children}
 	</div>

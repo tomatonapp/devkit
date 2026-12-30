@@ -10,8 +10,16 @@ const ACTORS = [{ type: 'person', name: 'Ann' }, { type: 'agent', id: '0' }] as 
 /** The body of `request` as text: a JSON body is kept as bytes. */
 const bodyTextOf = (request: HttpClientRequest.HttpClientRequest): string => (request.body._tag === 'Uint8Array' ? new TextDecoder().decode(request.body.body) : '');
 
-/** Asks for a room of Ann and agent 0, with `rootSeeds`, on a client that responds to every request with `response` (or cannot reach the server, for `unreachable`); gives what came of it and the requests the client was given. */
-const askWith = ({ response, rootSeeds }: { readonly response: Response | 'unreachable'; readonly rootSeeds?: ReadonlyArray<number | string> }) => {
+/** Asks for a room of Ann and agent 0, with `rootSeeds` and `clock`, on a client that responds to every request with `response` (or cannot reach the server, for `unreachable`); gives what came of it and the requests the client was given. */
+const askWith = ({
+	response,
+	rootSeeds,
+	clock,
+}: {
+	readonly response: Response | 'unreachable';
+	readonly rootSeeds?: ReadonlyArray<number | string>;
+	readonly clock?: { readonly sessionSeconds: number | string; readonly countdownSeconds: number | string };
+}) => {
 	const requests: Array<{ readonly method: string; readonly address: string; readonly contentType: string | undefined; readonly body: string }> = [];
 	const client = HttpClient.make((request, url) => {
 		requests.push({ method: request.method, address: url.toString(), contentType: request.headers['content-type'], body: bodyTextOf(request) });
@@ -19,7 +27,7 @@ const askWith = ({ response, rootSeeds }: { readonly response: Response | 'unrea
 			? Effect.fail(new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, cause: new Error('down') }) }))
 			: Effect.succeed(HttpClientResponse.fromWeb(request, response));
 	});
-	const outcome = Effect.runPromise(sendNewRoomRequest({ pageOrigin: PAGE_ORIGIN, actors: ACTORS, rootSeeds }).pipe(Effect.provideService(HttpClient.HttpClient, client)));
+	const outcome = Effect.runPromise(sendNewRoomRequest({ pageOrigin: PAGE_ORIGIN, actors: ACTORS, rootSeeds, clock }).pipe(Effect.provideService(HttpClient.HttpClient, client)));
 	return { outcome, requests };
 };
 
@@ -34,6 +42,12 @@ describe('sendNewRoomRequest', () => {
 		const { outcome, requests } = askWith({ response: Response.json({ roomId: 'r1' }, { status: 201 }), rootSeeds: [7, 'x'] });
 		await outcome;
 		expect(JSON.parse(requests[0]?.body ?? '')).toEqual({ actors: ACTORS, rootSeeds: [7, 'x'] });
+	});
+
+	it("posts an async app's length and countdown, as they were typed", async () => {
+		const { outcome, requests } = askWith({ response: Response.json({ roomId: 'r1' }, { status: 201 }), clock: { sessionSeconds: 12, countdownSeconds: 'soon' } });
+		await outcome;
+		expect(JSON.parse(requests[0]?.body ?? '')).toEqual({ actors: ACTORS, sessionSeconds: 12, countdownSeconds: 'soon' });
 	});
 
 	it('gives the room opened, also when seating its actors failed', async () => {

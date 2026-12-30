@@ -5,9 +5,10 @@
  * `shared/`, what the server writes and the pages read, imports nothing of
  * Node's or of the browser's; `pages/`, the browser's code, nothing of Node's
  * or of the server's; `server/`, Node's, nothing of the pages' or of React;
- * `artifacts/` none of the three, but `session_in_database.ts`; that file,
- * which proceeds a session and which the server, the artifacts and the
- * command line share, nothing of the devkit; and nothing imports the pages but
+ * `artifacts/` none of the three, but `session_in_database.ts` and
+ * `async_session_in_database.ts`; those two, which proceed a session and
+ * which the server, the artifacts and the command line share, nothing of the
+ * devkit but each other; and nothing imports the pages but
  * the pages, since Vite is given them by its config.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -61,18 +62,19 @@ const importsOf = (text: string): ReadonlyArray<Import> => {
 	return [...statements, ...dynamic];
 };
 
-/** A part of the devkit's source: one of its folders, `session_in_database.ts`, or the other files at the top of `src/` (`start_devkit.ts`, `pages_server.ts`, `index.ts`), or what is outside `src/` (`vite.config.ts`). */
+/** A part of the devkit's source: one of its folders, `session_in_database.ts` with its async twin, or the other files at the top of `src/` (`start_devkit.ts`, `pages_server.ts`, `index.ts`), or what is outside `src/` (`vite.config.ts`). */
 type Part = 'pages' | 'server' | 'shared' | 'artifacts' | 'cli' | 'session_in_database' | 'top' | 'outside';
 
-/** The file that opens and proceeds a session in a database, a part of its own at the top of `src/`. */
+/** The file that opens and proceeds a sync session in a database, and an async session's: a part of their own at the top of `src/`. */
 const SESSION_IN_DATABASE_FILE = 'session_in_database.ts';
+const ASYNC_SESSION_IN_DATABASE_FILE = 'async_session_in_database.ts';
 
 /** The part a file is in, by its path from `src/`. */
 const partOf = (file: string): Part => {
 	if (file.startsWith('..')) {
 		return 'outside';
 	}
-	if (file === SESSION_IN_DATABASE_FILE) {
+	if (file === SESSION_IN_DATABASE_FILE || file === ASYNC_SESSION_IN_DATABASE_FILE) {
 		return 'session_in_database';
 	}
 	const [folder, ...rest] = file.split(sep);
@@ -137,7 +139,7 @@ describe('the devkit', () => {
 
 describe('the package', () => {
 	it('names, for each entry, its built files, and its sources under the condition `tomatonapp-sources`', () => {
-		expect(Object.keys(packageJson.exports)).toEqual(['.', './session-in-database', './description']);
+		expect(Object.keys(packageJson.exports)).toEqual(['.', './session-in-database', './async-session-in-database', './description']);
 		for (const targets of Object.values(packageJson.exports)) {
 			const built = targets['tomatonapp-sources']
 				.replace('./src/', './dist/')
@@ -190,6 +192,7 @@ describe('the package', () => {
 			'@tomatonapp/session-controller',
 			'@tomatonapp/session-controller/messages',
 			'@tomatonapp/session-controller/live-session-message',
+			'@tomatonapp/session-controller/async-room-messages',
 		];
 		for (const entry of entries) {
 			const file = fileURLToPath(import.meta.resolve(entry));
@@ -202,6 +205,10 @@ describe('the package', () => {
 describe('the entry', () => {
 	it('exports the time limits whoever starts the devkit gives it unless told to make them shorter: 3 seconds each for a scene and an agent\'s question', () => {
 		expect(devkit.DEFAULT_TIME_LIMITS).toEqual({ millisecondsForScene: 3_000, millisecondsForAgentQuestion: 3_000 });
+	});
+
+	it("exports what an async app's tests proceed a whole session with", () => {
+		expect([devkit.openAsyncSessionInDatabase, devkit.performTickWithAgents, devkit.proceedAsyncSession, devkit.readAsyncSessionShownTo].map((exported) => typeof exported)).toEqual(['function', 'function', 'function', 'function']);
 	});
 });
 
@@ -279,21 +286,22 @@ describe('server/', () => {
 });
 
 describe('artifacts/', () => {
-	it('imports nothing of the devkit but itself and session_in_database.ts', () => {
+	it('imports nothing of the devkit but itself, session_in_database.ts and its async twin', () => {
 		expect(importsOfForbiddenParts({ parts: ['artifacts'], forbiddenParts: ['pages', 'server', 'shared', 'cli', 'top', 'outside'] })).toEqual([]);
 	});
 });
 
-describe('session_in_database.ts', () => {
-	it('imports nothing of the devkit, and no package but the session service and Effect, so an app\'s tests run it as it is', () => {
+describe('session_in_database.ts and async_session_in_database.ts', () => {
+	it('import nothing of the devkit but each other, and no package but the session service and Effect, so an app\'s tests run them as they are', () => {
 		expect(importsOfParts(['session_in_database']).length).toBeGreaterThan(0);
 		expect(importsOfForbiddenParts({ parts: ['session_in_database'], forbiddenParts: ['pages', 'server', 'shared', 'artifacts', 'cli', 'top', 'outside'] })).toEqual([]);
 		const isAllowed = ({ specifier }: Import): boolean => ['effect', '@tomatonapp/session-service'].some((name) => isOfPackage({ specifier, name }));
 		expect(importsOfPackagesRefused({ parts: ['session_in_database'], isAllowed })).toEqual([]);
 	});
 
-	it('is the entry @tomatonapp/devkit/session-in-database', () => {
+	it('are the entries @tomatonapp/devkit/session-in-database and @tomatonapp/devkit/async-session-in-database', () => {
 		expect(packageJson.exports['./session-in-database']['tomatonapp-sources']).toBe(`./src/${SESSION_IN_DATABASE_FILE}`);
+		expect(packageJson.exports['./async-session-in-database']['tomatonapp-sources']).toBe(`./src/${ASYNC_SESSION_IN_DATABASE_FILE}`);
 	});
 });
 

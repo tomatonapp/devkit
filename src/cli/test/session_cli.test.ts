@@ -7,10 +7,14 @@
  * process of its own, so the session is opened from its artifact every time.
  * The app is Pick Up, in the folder `pick-up`, which is its app id.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { agentActor, type TomatonAction, type SessionRecord, type Seeds } from '@tomatonapp/session-service';
 import { type Draft, ownNumber, pickUp, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
@@ -27,7 +31,7 @@ import type { SessionCommand } from '../session_cli.ts';
 vi.setConfig({ testTimeout: 20_000 });
 
 const USAGE = [
-	'usage: npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>] [--artifacts <dir>]',
+	'usage: npm run tomaton:start -- <app folder> <actor>... [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]',
 	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
 	'       npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]',
 	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
@@ -44,6 +48,8 @@ const EVERYONE_ACTIVE = 'everyone-active';
 const OWN_NUMBER = 'own-number';
 /** The folder of Pick Up whose agent 1 chooses an action past a limit of `Action`. */
 const PAST_THE_LIMIT = 'past-the-limit';
+/** The folder of Pick Up whose record is long. */
+const LONG_RECORD = 'long-record';
 /** The folder of an app whose rules have a mistake, in `main.json`. */
 const INVALID = 'invalid';
 /** What a room id is written as, to find one in what the command prints. */
@@ -67,6 +73,14 @@ const writeRules = ({ appId, app }: { readonly appId: string; readonly app: Test
 /** Pick Up whose `isOver` gives a number. */
 const invalidApp = (): TestApp => changedPickUp(({ main }: Draft) => (main.extractors.isOver.expression = '1'));
 
+/** Pick Up whose cards have suits of 20,000 characters: a record holds the cards of each view, so a session of six scenes has one longer than a pipe holds. */
+const longRecordApp = (): TestApp =>
+	changedPickUp(({ initialContext }: Draft) => {
+		for (const card of initialContext.deck) {
+			card.suit = 'hearts'.padEnd(20_000, '.');
+		}
+	});
+
 beforeAll(() => {
 	folder = mkdtempSync(join(tmpdir(), 'tomaton-artifacts-'));
 	writeRules({ appId: APP_ID, app: pickUp() });
@@ -74,17 +88,22 @@ beforeAll(() => {
 	writeRules({ appId: EVERYONE_ACTIVE, app: everyoneActive() });
 	writeRules({ appId: OWN_NUMBER, app: ownNumber() });
 	writeRules({ appId: PAST_THE_LIMIT, app: agentPastTheLimit() });
+	writeRules({ appId: LONG_RECORD, app: longRecordApp() });
 	writeRules({ appId: INVALID, app: invalidApp() });
 });
 afterAll(() => {
 	rmSync(folder, { recursive: true, force: true });
 });
 
+/** The path of the program of `command`. */
+const programOf = (command: SessionCommand): string => fileURLToPath(new URL(`../session_${command}.ts`, import.meta.url));
+
+/** The environment a program is run in, as if typed in the test's folder: `npm run` sets INIT_CWD to where the command was typed, and the paths given are meant from there. */
+const environment = () => ({ ...process.env, INIT_CWD: folder, NODE_NO_WARNINGS: '1' });
+
 /** Runs the program of `command` with what was typed after it, as if typed in the test's folder. */
 const run = (command: SessionCommand, ...typed: ReadonlyArray<string>) => {
-	const program = fileURLToPath(new URL(`../session_${command}.ts`, import.meta.url));
-	// `npm run` sets INIT_CWD to where the command was typed; the paths given are meant from there.
-	const result = spawnSync(process.execPath, [program, ...typed], { encoding: 'utf8', env: { ...process.env, INIT_CWD: folder, NODE_NO_WARNINGS: '1' } });
+	const result = spawnSync(process.execPath, [programOf(command), ...typed], { encoding: 'utf8', env: environment() });
 	return { exitCode: result.status, out: result.stdout, err: result.stderr };
 };
 
@@ -519,6 +538,50 @@ describe('tomaton:record', () => {
 		const first = recorded(room);
 		expect([first.exitCode, first.err, first.out]).toEqual([0, '', await proceededStraightThrough({ seed: 2, actions: [] })]);
 		expect(recorded(room).out).toBe(first.out);
+	});
+
+	/** The most bytes a pipe of a shell holds. */
+	const PIPE_BYTES = 65_536;
+
+	/** Starts a session among agents alone whose record is long, and then `tomaton:record` for its room, whose output waits in a pipe to be read. */
+	const pipedLongRecord = () => {
+		const artifactDirectory = newArtifactDirectory();
+		const { out } = run('start', LONG_RECORD, TAKES, TAKES, TAKES, '--seed', typedRootSeeds({ seed: 5, actorCount: 3 }), '--artifacts', artifactDirectory);
+		const { roomId } = roomOfHeadline({ out, artifactDirectory });
+		return spawn(process.execPath, [programOf('record'), roomId, '--artifacts', artifactDirectory], { env: environment(), stdio: ['ignore', 'pipe', 'pipe'] });
+	};
+
+	/** All that is written to `output`, most of it read only a while after the first of it, so that the writer has to wait. */
+	const readLate = async (output: Readable): Promise<string> => {
+		const chunks: Array<Buffer> = [];
+		for await (const chunk of output) {
+			if (chunks.length === 0) {
+				await sleep(200);
+			}
+			chunks.push(chunk);
+		}
+		return Buffer.concat(chunks).toString('utf8');
+	};
+
+	it('prints the whole of a record longer than a pipe holds to a reader that starts late, and exits with 0', async () => {
+		const program = pipedLongRecord();
+		const closed = once(program, 'close');
+		const err = text(program.stderr);
+		const out = await readLate(program.stdout);
+		const whole = await recordStraightThrough({ app: longRecordApp(), agentNumbers: [0, 0, 0], seed: 5, actions: [] });
+		expect(whole.length).toBeGreaterThan(10 * PIPE_BYTES);
+		// Compared as a whole, not with `toBe`, which would print both records.
+		expect([out.length, out === whole]).toEqual([whole.length, true]);
+		expect([(await closed)[0], await err]).toEqual([0, '']);
+	});
+
+	it('ends quietly, with 0, when its reader closes after the first bytes', async () => {
+		const program = pipedLongRecord();
+		const closed = once(program, 'close');
+		const err = text(program.stderr);
+		await once(program.stdout, 'data');
+		program.stdout.destroy();
+		expect([(await closed)[0], await err]).toEqual([0, '']);
 	});
 
 	it('says when there is no room of that room id, and exits with 1', () => {

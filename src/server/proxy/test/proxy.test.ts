@@ -8,9 +8,11 @@ import { AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { type ArtifactFailure, MAX_ROOT_SEED } from '../../../artifacts/artifacts.ts';
 import type { NewActor } from '../../../shared/api_shapes.ts';
 import { rootSeedsFrom, secretLineFrom } from '../../../test/root_seeds.ts';
+import { writeLanes } from '../../../test/async_apps.ts';
 import { APP_ID, writePickUp } from '../../../test/test_app.ts';
 import { OpenSessions } from '../open_sessions.ts';
 import {
+	asksForClock,
 	failingInWords,
 	findRoom,
 	type InvalidRequest,
@@ -18,9 +20,11 @@ import {
 	listRooms,
 	type NewRoom,
 	type Outcome,
+	openAsyncRoom,
 	openRoom,
 	outcomeOf,
 	readNewRoom,
+	readNewRoomClock,
 	readRoomView,
 	readSentAction,
 	roomsFolderOf,
@@ -200,7 +204,49 @@ describe('isPersonOrAudience', () => {
 		expect([isPersonOrAudience({ actors, actorIndex: 0 }), isPersonOrAudience({ actors, actorIndex: AUDIENCE })]).toEqual([true, true]);
 	});
 
-	it("is false for an agent, whose views are not shown, and for an index that is nobody's", () => {
+	it("is false for an agent and for an index that is nobody's", () => {
 		expect([isPersonOrAudience({ actors, actorIndex: 1 }), isPersonOrAudience({ actors, actorIndex: 2 })]).toEqual([false, false]);
+	});
+});
+
+describe('asksForClock', () => {
+	it('is whether a length or a countdown was sent, whatever it says', () => {
+		expect([{ sessionSeconds: 10 }, { countdownSeconds: 'soon' }, { actors: [] }, null, 'sessionSeconds'].map(asksForClock)).toEqual([true, true, false, false, false]);
+	});
+});
+
+describe('readNewRoomClock', () => {
+	it('takes a length and a countdown of 5 to 60 seconds, each left out for the devkit to say', () => {
+		expect(readNow(readNewRoomClock({ actors: [], sessionSeconds: 12, countdownSeconds: 5 })).value).toEqual({ sessionSeconds: 12, countdownSeconds: 5 });
+		expect(readNow(readNewRoomClock({ countdownSeconds: 60 })).value).toEqual({ countdownSeconds: 60 });
+		expect(readNow(readNewRoomClock({})).value).toEqual({});
+	});
+
+	it('refuses a countdown of 4 and of 61 seconds, and what is no whole number of seconds', () => {
+		for (const countdownSeconds of [4, 61, 5.5, '10', null]) {
+			expect(readNow(readNewRoomClock({ countdownSeconds })).message, String(countdownSeconds)).toBe('the countdown is a whole number of seconds from 5 to 60');
+		}
+		for (const sessionSeconds of [10.5, '10', null]) {
+			expect(readNow(readNewRoomClock({ sessionSeconds })).message, String(sessionSeconds)).toBe("a session's length is a whole number of seconds");
+		}
+	});
+});
+
+describe('openAsyncRoom', () => {
+	const lanesApp = writeLanes({ name: 'proxy-async' });
+	afterAll(lanesApp.remove);
+	const lanesRooms = roomsFolderOf({ artifactDirectory: lanesApp.artifactDirectory, appId: APP_ID });
+	const newRoom: NewRoom = { actors: [{ type: 'person' }], rootSeeds: undefined };
+
+	it("is for the app's longest session and a countdown of 5 seconds unless the clock says otherwise, with no tick performed", async () => {
+		const startOf = async (clock: { readonly sessionSeconds?: number; readonly countdownSeconds?: number }) => {
+			const { artifact, session } = await Effect.runPromise(openAsyncRoom({ rooms: lanesRooms, appDirectory: lanesApp.appDirectory, newRoom, clock }));
+			const { start } = await Effect.runPromise(findRoom({ rooms: lanesRooms, roomId: artifact.roomId }));
+			return [start.type === 'async' ? [start.sessionSeconds, start.countdownSeconds] : undefined, Effect.runSync(session.service.readStanding()).elapsedMilliseconds];
+		};
+		expect([await startOf({}), await startOf({ sessionSeconds: 11, countdownSeconds: 30 })]).toEqual([
+			[[20, 5], 0],
+			[[11, 30], 0],
+		]);
 	});
 });

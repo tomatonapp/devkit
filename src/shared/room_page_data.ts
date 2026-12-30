@@ -20,7 +20,8 @@ export type RoomPageApp = {
 	readonly directories: Readonly<Record<string, RoomPageLocaleDirectory>>;
 };
 
-export type RoomPageData = {
+/** What the page of a room of either type is given. */
+type RoomPageDataOfEveryType = {
 	readonly roomId: string;
 	/** The id of the app the room is of, which its address starts with. */
 	readonly appId: string;
@@ -37,10 +38,26 @@ export type RoomPageData = {
 	readonly frameAddress: string;
 	/** The address the app's pictures are under, ending in `/`, on the sandbox's port: the picture `images/lake.png` of a description is at `<picturesAddress>lake.png`. */
 	readonly picturesAddress: string;
-	/** Whose views are shown when the address names nobody: the first person the scene waits for, or the first person, or the audience. */
+	/** Whose views are shown when the address names nobody: the first person the scene waits for in a sync room, or the first person, or the audience. */
 	readonly firstShown: number;
+};
+
+/** What the page of a sync room is given. */
+export type SyncRoomPageData = RoomPageDataOfEveryType & {
+	readonly type: 'sync';
 	/** Whether the session was over when the page asked. */
 	readonly isSessionOver: boolean;
 	/** Whether the session has revealed views, which the page offers once it is over. */
 	readonly hasRevealedViews: boolean;
 };
+
+/** What the page of an async room is given. Where its session stands is its socket's to say. */
+export type AsyncRoomPageData = RoomPageDataOfEveryType & {
+	readonly type: 'async';
+	/** How long the session lasts, unless its rules end it before. */
+	readonly sessionSeconds: number;
+	/** How long the room was counted down to, from its opening. */
+	readonly countdownSeconds: number;
+};
+
+export type RoomPageData = SyncRoomPageData | AsyncRoomPageData;

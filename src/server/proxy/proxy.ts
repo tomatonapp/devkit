@@ -11,8 +11,11 @@ import { resolve } from 'node:path';
 import { type TomatonAction, AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { Data, Effect, Schema } from 'effect';
 import { isPlainFileName, listArtifacts, MAX_ROOT_SEED, messageOfFailure, readArtifactStart, requireArtifactInApp, sendArtifactAction, startArtifact } from '../../artifacts/artifacts.ts';
+import { startAsyncArtifact } from '../../artifacts/async_artifacts.ts';
+import type { AsyncTimeLimits } from '../../async_session_in_database.ts';
 import { readSessionShownTo, type SessionInDatabase, type TimeLimits } from '../../session_in_database.ts';
 import type { NewActor } from '../../shared/api_shapes.ts';
+import { COUNTDOWN_SECONDS } from '../../shared/countdown.ts';
 
 /** The folder of an app's rooms, as the artifacts take it: the artifact directory it is in, and its own name, the app id. A room opened here is kept there, and only its rooms are listed and opened. */
 export type RoomsFolder = {
@@ -78,6 +81,27 @@ export const readNewRoom = Effect.fnUntraced(function* ({ body, agentIds }: { re
 	return { actors: read, rootSeeds } satisfies NewRoom;
 });
 
+/** What a page asks of the clock of a new async room: how long its session lasts and how long it is counted down to, in seconds, either left out for the devkit to say. */
+export type NewRoomClock = {
+	readonly sessionSeconds?: number;
+	readonly countdownSeconds?: number;
+};
+
+/** Whether `body` asks for a session's length or a countdown, whatever it says of them. */
+export const asksForClock = (body: unknown): boolean => typeof body === 'object' && body !== null && ('sessionSeconds' in body || 'countdownSeconds' in body);
+
+const SessionSecondsSent = Schema.Struct({ sessionSeconds: Schema.optionalKey(Schema.Int) });
+const CountdownSecondsSent = Schema.Struct({ countdownSeconds: Schema.optionalKey(wholeNumberBetween({ from: COUNTDOWN_SECONDS.min, to: COUNTDOWN_SECONDS.max })) });
+
+/** The clock of a new async room as a page sent it, read. Whether the app's sessions last that long is the app's to say, when the room is opened. */
+export const readNewRoomClock = Effect.fnUntraced(function* (body: unknown) {
+	const clock: NewRoomClock = {
+		...(yield* readAs({ schema: SessionSecondsSent, value: body, message: "a session's length is a whole number of seconds" })),
+		...(yield* readAs({ schema: CountdownSecondsSent, value: body, message: `the countdown is a whole number of seconds from ${COUNTDOWN_SECONDS.min} to ${COUNTDOWN_SECONDS.max}` })),
+	};
+	return clock;
+});
+
 /** An action as a page sends it: the actor who sends it and the scene it is for, each a whole number, and the action. */
 const SentActionShape = Schema.Struct({
 	actorIndex: wholeNumberBetween({ from: 0, to: Number.MAX_SAFE_INTEGER }),
@@ -100,7 +124,10 @@ export const ShownActorIndexFromQuery = Schema.Trim.check(Schema.isNonEmpty()).p
 	Schema.decodeTo(Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: REVEALED, maximum: Number.MAX_SAFE_INTEGER }))),
 );
 
-/** Whether `actorIndex` is a person of the room whose session was started with `actors`, or `AUDIENCE`: whom a socket may be opened for, since an agent's views are not shown. */
+/** The second an address names (`?from=<second>`), a whole number from 0. */
+export const SecondFromQuery = Schema.Trim.check(Schema.isNonEmpty()).pipe(Schema.decodeTo(Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }))));
+
+/** Whether `actorIndex` is a person of the room whose session was started with `actors`, or `AUDIENCE`: whom a sync room's socket is opened for while the session goes on, since an agent's views are shown only once it is over. */
 export const isPersonOrAudience = ({ actors, actorIndex }: { readonly actors: ReadonlyArray<{ readonly type: string }>; readonly actorIndex: number }): boolean =>
 	actorIndex === AUDIENCE || actors[actorIndex]?.type === 'person';
 
@@ -138,6 +165,34 @@ export const openRoom = ({
 	readonly roomId?: string | undefined;
 	readonly timeLimits?: TimeLimits | undefined;
 }) => startArtifact({ appDirectory, actors: newRoom.actors, rootSeeds: newRoom.rootSeeds, artifactDirectory: rooms.artifactDirectory, appId: rooms.appId, roomId, timeLimits });
+
+/** Opens a room of the async app in `appDirectory`, as `openRoom` does a sync app's, for the length and with the countdown `clock` asks for, or the app's longest and 5 seconds. No tick of its session is performed. */
+export const openAsyncRoom = ({
+	rooms,
+	appDirectory,
+	newRoom,
+	clock: { sessionSeconds, countdownSeconds = COUNTDOWN_SECONDS.whenNotGiven },
+	roomId,
+	timeLimits,
+}: {
+	readonly rooms: RoomsFolder;
+	readonly appDirectory: string;
+	readonly newRoom: NewRoom;
+	readonly clock: NewRoomClock;
+	readonly roomId?: string | undefined;
+	readonly timeLimits?: AsyncTimeLimits | undefined;
+}) =>
+	startAsyncArtifact({
+		appDirectory,
+		actors: newRoom.actors,
+		rootSeeds: newRoom.rootSeeds,
+		artifactDirectory: rooms.artifactDirectory,
+		appId: rooms.appId,
+		roomId,
+		sessionSeconds,
+		countdownSeconds,
+		timeLimits,
+	});
 
 /** The room `roomId` names in `rooms`, with who takes part in it. Fails when it is not a room id of a room there, or the room says nothing of who takes part. */
 export const findRoom = ({ rooms, roomId }: { readonly rooms: RoomsFolder; readonly roomId: string }) =>

@@ -1,16 +1,22 @@
-/** The proxy's addresses, as the responses they give, with no server: a request for a room's socket read as taken or refused, the view, an action, and a room opened; and each held to the time limits of the open sessions. */
+/** The proxy's addresses, as the responses they give, with no server: a request for a room's socket read as taken or refused, the view, the seconds of an async session, an action, and a room opened; and each held to the time limits of the open sessions. */
 import { readdirSync } from 'node:fs';
 import { take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
-import { AUDIENCE } from '@tomatonapp/session-service';
+import { AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
+import type { AsyncArtifactStart } from '../../../artifacts/artifacts.ts';
+import { proceedAsyncSession } from '../../../async_session_in_database.ts';
+import type { RoomSecondsResponse } from '../../../shared/api_shapes.ts';
+import { writeLanes } from '../../../test/async_apps.ts';
 import { agentPastTheLimit, everyoneActive } from '../../../test/changed_apps.ts';
 import { agentGoingRound, startGoingRound, takeGoingRound } from '../../../test/going_round.ts';
 import { rootSeedsFrom } from '../../../test/root_seeds.ts';
 import { APP_ID, writeWholeApp } from '../../../test/test_app.ts';
-import { newRoomResponseOf, readRoomSocketRequest, saysItSendsJson, sentActionResponseOf, viewResponseOf } from '../api.ts';
+import { newRoomResponseOf, readRoomSocketRequest, saysItSendsJson, secondsResponseOf, sentActionResponseOf, viewResponseOf } from '../api.ts';
+import { AsyncRoomSockets } from '../async_room_sockets.ts';
+import { AsyncRooms } from '../async_rooms.ts';
 import { OpenSessions } from '../open_sessions.ts';
-import { openRoom, roomsFolderOf } from '../proxy.ts';
+import { findRoom, openRoom, roomsFolderOf } from '../proxy.ts';
 import { RoomSockets } from '../room_sockets.ts';
 
 // Pick Up with everyone active at once, so that one person's action makes no scene ready, and two people send for one scene.
@@ -18,7 +24,8 @@ const pickUpApp = writeWholeApp({ name: 'api', files: wholeAppOf(everyoneActive(
 afterAll(pickUpApp.remove);
 const rooms = roomsFolderOf({ artifactDirectory: pickUpApp.artifactDirectory, appId: APP_ID });
 const SITE_ORIGIN = 'http://localhost:5181';
-const served = { rooms, sessions: new OpenSessions(), siteOrigin: SITE_ORIGIN };
+const sessions = new OpenSessions();
+const served = { rooms, sessions, asyncRooms: new AsyncRooms({ sessions, sockets: new AsyncRoomSockets() }), siteOrigin: SITE_ORIGIN };
 
 /** The room id of a room of two people and an agent between them. */
 const roomId = await Effect.runPromise(
@@ -50,10 +57,20 @@ describe('readRoomSocketRequest', () => {
 		expect([read.type, read.type === 'refused' ? read.status : undefined]).toEqual(['refused', 404]);
 	});
 
-	it('refuses an agent, an index the room does not have, and what is not an index with 400', () => {
+	it('refuses an agent while the session goes on, an index the room does not have, and what is not an index with 400', () => {
 		for (const actor of ['1', '3', '-3', 'Ann', '']) {
-			expect(readFor({ actor }), actor).toEqual({ type: 'refused', status: 400, message: "actor is a person's index, -1 for the audience, or -2 for the revealed views" });
+			expect(readFor({ actor }), actor).toEqual({ type: 'refused', status: 400, message: "actor is a person's index, an agent's once the session is over, -1 for the audience, or -2 for the revealed views" });
 		}
+	});
+
+	it("takes an agent's socket once the session is over, with its whole session, and still refuses an index the room does not have", async () => {
+		const opened = await Effect.runPromise(
+			openRoom({ rooms, appDirectory: pickUpApp.appDirectory, newRoom: { actors: [{ type: 'agent', id: '0' }, { type: 'agent', id: '0' }], rootSeeds: rootSeedsFrom({ seed: 1, actorCount: 2 }) } }),
+		);
+		const read = readFor({ actor: '1', room: opened.artifact.roomId });
+		const whole = read.type === 'taken' ? Effect.runSync(read.readWholeSession).value : undefined;
+		expect([read.type, whole?.actorIndex, whole?.result !== undefined, whole?.isActive]).toEqual(['taken', 1, true, false]);
+		expect(readFor({ actor: '2', room: opened.artifact.roomId })).toMatchObject({ type: 'refused', status: 400 });
 	});
 
 	it('refuses the revealed views while the session goes on, with 400 and why', () => {
@@ -143,11 +160,13 @@ describe('the time limits of the open sessions', () => {
 	const servedGoingRound = ({ name, app }: { readonly name: string; readonly app: TestApp }) => {
 		const written = writeWholeApp({ name, files: wholeAppOf(app) });
 		afterAll(written.remove);
+		const sessionsGoingRound = new OpenSessions({ millisecondsForScene: 500, millisecondsForAgentQuestion: 500 });
 		return {
 			written,
 			served: {
 				rooms: roomsFolderOf({ artifactDirectory: written.artifactDirectory, appId: APP_ID }),
-				sessions: new OpenSessions({ millisecondsForScene: 500, millisecondsForAgentQuestion: 500 }),
+				sessions: sessionsGoingRound,
+				asyncRooms: new AsyncRooms({ sessions: sessionsGoingRound, sockets: new AsyncRoomSockets() }),
 				siteOrigin: SITE_ORIGIN,
 				appDirectory: written.appDirectory,
 				agentIds: Effect.succeed(['0', '1']),
@@ -197,5 +216,114 @@ describe("a room's calls", () => {
 		);
 		const view = JSON.parse(responseNow(viewResponseOf({ served: proxyServed, roomId: both, query: new URLSearchParams({ actor: '0' }) })).body) as { readonly scene: number };
 		expect([responses.map(({ status }) => status), view.scene]).toEqual([[204, 204], 2]);
+	});
+});
+
+describe('an async app', () => {
+	const lanesApp = writeLanes({ name: 'api-async' });
+	const lanesSessions = new OpenSessions();
+	const asyncRooms = new AsyncRooms({ sessions: lanesSessions, sockets: new AsyncRoomSockets() });
+	afterAll(async () => {
+		await Effect.runPromise(asyncRooms.close());
+		lanesApp.remove();
+	});
+	const servedLanes = {
+		...proxyServed,
+		appDirectory: lanesApp.appDirectory,
+		rooms: roomsFolderOf({ artifactDirectory: lanesApp.artifactDirectory, appId: APP_ID }),
+		sessions: lanesSessions,
+		asyncRooms,
+	};
+	const ACTORS = [{ type: 'person' }, { type: 'agent', id: '0' }];
+
+	/** The status and the JSON of the response to a new room asked for with `clock`. */
+	const openWith = async (clock: Readonly<Record<string, unknown>>) => {
+		const { status, body } = await responseLater(newRoomResponseOf({ served: servedLanes, body: { actors: ACTORS, ...clock } }));
+		return { status, body: JSON.parse(body) as { readonly roomId: string; readonly message?: string } };
+	};
+	const viewFor = ({ roomId: room, actor }: { readonly roomId: string; readonly actor: string }) => {
+		const { status, body } = responseNow(viewResponseOf({ served: servedLanes, roomId: room, query: new URLSearchParams({ actor }) }));
+		return { status, body: JSON.parse(body) as Record<string, unknown> };
+	};
+
+	it("opens a room for the app's longest session unless a length is asked for, whose view is its time, its length and what the viewer is shown", async () => {
+		const [longest, asked] = [await openWith({}), await openWith({ sessionSeconds: 10, countdownSeconds: 60 })];
+		expect([longest.status, asked.status]).toEqual([201, 201]);
+		expect(viewFor({ roomId: longest.body.roomId, actor: '0' })).toMatchObject({ status: 200, body: { elapsedMilliseconds: 0, sessionMilliseconds: 20_000, view: { place: 0 } } });
+		expect(viewFor({ roomId: asked.body.roomId, actor: '-1' }).body).toMatchObject({ sessionMilliseconds: 10_000 });
+		expect(viewFor({ roomId: asked.body.roomId, actor: '-2' })).toEqual({ status: 400, body: { message: 'refused: the revealed view is shown only once the session is over' } });
+	});
+
+	it("refuses a length below the app's shortest and above its longest, and a countdown of 4 and of 61 seconds, and keeps no room", async () => {
+		const roomsBefore = readdirSync(lanesApp.roomsDirectory);
+		for (const sessionSeconds of [9, 21]) {
+			expect(await openWith({ sessionSeconds })).toEqual({ status: 400, body: { message: expect.stringMatching(new RegExp(`10 to 20.*${sessionSeconds}`, 'u')) } });
+		}
+		for (const countdownSeconds of [4, 61]) {
+			expect(await openWith({ countdownSeconds })).toEqual({ status: 400, body: { message: 'the countdown is a whole number of seconds from 5 to 60' } });
+		}
+		expect(readdirSync(lanesApp.roomsDirectory)).toEqual(roomsBefore);
+	});
+
+	it('is the only one a length or a countdown is taken for: a sync app refuses either', async () => {
+		for (const clock of [{ sessionSeconds: 10 }, { countdownSeconds: 5 }]) {
+			const refused = await responseLater(newRoomResponseOf({ served: proxyServed, body: { actors: [{ type: 'person' }, { type: 'person' }], ...clock } }));
+			expect([refused.status, JSON.parse(refused.body)]).toEqual([400, { message: expect.stringContaining('sync') }]);
+		}
+	});
+
+	it('takes no action at the address of its actions, whatever was sent there', async () => {
+		const { roomId: room } = (await openWith({})).body;
+		for (const body of [{ action: { step: 1 } }, { actorIndex: 0, scene: 1, action: { step: 1 } }, undefined]) {
+			const refused = responseNow(sentActionResponseOf({ served: servedLanes, roomId: room, body }));
+			expect([refused.status, JSON.parse(refused.body)]).toEqual([409, { message: 'an async room takes its actions over its socket, not at this address' }]);
+		}
+	});
+
+	/** The status and the JSON of the seconds of `room` asked for with `query`. */
+	const secondsFor = ({ roomId: room, query }: { readonly roomId: string; readonly query: Readonly<Record<string, string>> }) => {
+		const { status, body } = responseNow(secondsResponseOf({ served: servedLanes, roomId: room, query: new URLSearchParams(query) }));
+		return { status, body: JSON.parse(body) as RoomSecondsResponse & { readonly message?: string } };
+	};
+
+	/** Proceeds the session of `room` to its end, with no clock. */
+	const proceedToEnd = async (room: string) => {
+		const { artifact, start } = await responseLater(findRoom({ rooms: servedLanes.rooms, roomId: room }).pipe(Effect.orDie));
+		const { session } = await responseLater(asyncRooms.roomOf({ artifact, start: start as AsyncArtifactStart }).pipe(Effect.orDie));
+		await responseLater(proceedAsyncSession(session).pipe(Effect.orDie));
+	};
+
+	it('gives the seconds of a session that is over, ten at once from the one asked for, fewer at the end and none past it, to every viewer, and refuses them while it goes on', async () => {
+		const { roomId: room } = (await openWith({ sessionSeconds: 12 })).body;
+		expect(secondsFor({ roomId: room, query: { actor: '0' } })).toEqual({ status: 409, body: { message: 'the session is not over' } });
+		await proceedToEnd(room);
+
+		const numbersOf = (query: Readonly<Record<string, string>>) => secondsFor({ roomId: room, query }).body.seconds.map(({ second }) => second);
+		expect(numbersOf({ actor: '1' })).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+		expect([numbersOf({ actor: '1', from: '10' }), numbersOf({ actor: '1', from: '13' })]).toEqual([[10, 11, 12], []]);
+		expect(secondsFor({ roomId: room, query: { actor: '0', from: '1' } }).body.seconds[0]?.lines[0]).toEqual({ elapsedMilliseconds: 1020, view: { place: 0, drawn: -1 } });
+		const [revealed] = secondsFor({ roomId: room, query: { actor: '-2' } }).body.seconds;
+		expect((revealed?.lines[0]?.view as { readonly drawn: number }).drawn).toBeGreaterThanOrEqual(0);
+		for (const query of [{ actor: '2' }, { actor: 'Ann' }, {}, { actor: '0', from: '-1' }, { actor: '0', from: '1.5' }, { actor: '0', from: '' }] as ReadonlyArray<Readonly<Record<string, string>>>) {
+			expect(secondsFor({ roomId: room, query }).status).toBe(400);
+		}
+	});
+
+	it('is the only one whose seconds are given: a sync room gets 400, and no room 404', () => {
+		expect(responseNow(secondsResponseOf({ served: proxyServed, roomId, query: new URLSearchParams({ actor: '0' }) }))).toMatchObject({ status: 400, body: JSON.stringify({ message: 'the session of a sync room is not kept in seconds' }) });
+		expect(secondsFor({ roomId: 'not-a-room', query: { actor: '0' } }).status).toBe(404);
+	});
+
+	it('has its socket taken for each actor and the audience, and for the revealed view once the session is over alone, and refused for an index that is nobody\'s and from another origin', async () => {
+		const { roomId: room } = (await openWith({})).body;
+		const readSocket = ({ actor, origin = SITE_ORIGIN }: { readonly actor: string; readonly origin?: string }) => {
+			const read = Effect.runSync(readRoomSocketRequest({ served: servedLanes, origin, roomId: room, query: new URLSearchParams({ actor }) }));
+			return read.type === 'refused' ? read.status : [read.type, read.actorIndex];
+		};
+		expect(['0', '1', '-1'].map((actor) => readSocket({ actor }))).toEqual([0, 1, AUDIENCE].map((actorIndex) => ['takenAsync', actorIndex]));
+		expect(['-2', '2', 'Ann', ''].map((actor) => readSocket({ actor }))).toEqual([400, 400, 400, 400]);
+		expect(readSocket({ actor: '0', origin: 'http://elsewhere.test' })).toBe(403);
+		await proceedToEnd(room);
+		expect(readSocket({ actor: '-2' })).toEqual(['takenAsync', REVEALED]);
 	});
 });

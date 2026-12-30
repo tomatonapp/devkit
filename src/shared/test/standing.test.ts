@@ -1,6 +1,6 @@
 /** Where a session stands, in words. */
 import { describe, expect, it } from 'vitest';
-import { namesInWords, nameOfActor, standingInWords } from '../standing.ts';
+import { asyncStandingInWords, namesInWords, nameOfActor, standingInWords } from '../standing.ts';
 
 describe('standingInWords', () => {
 	const names = ['Ann', 'Bo', 'Cy'];
@@ -16,6 +16,20 @@ describe('standingInWords', () => {
 
 	it('says a session that failed is over, the scene it stopped in, and that it has no result', () => {
 		expect(standingInWords({ names, scene: 4, awaitedActors: [], result: undefined, failed: { scene: 3 } })).toBe('Failed in scene 3: over, with no result');
+	});
+});
+
+describe('asyncStandingInWords', () => {
+	const GOING_ON = { names: ['Ann', 'Bo'], countdownSeconds: undefined, secondsLeft: 12, result: undefined, hasFailed: false };
+
+	it('says when the session starts and how long it lasts, and then how much of it is left', () => {
+		expect(asyncStandingInWords({ ...GOING_ON, countdownSeconds: 4, secondsLeft: 20 })).toBe('Starts in 4 s, and lasts 20 s');
+		expect(asyncStandingInWords(GOING_ON)).toBe('12 s left');
+	});
+
+	it("says a session is over with each actor's score, or that it failed and has no result", () => {
+		expect(asyncStandingInWords({ ...GOING_ON, secondsLeft: 0, result: [3, 4] })).toBe('Over: Ann 3, Bo 4');
+		expect(asyncStandingInWords({ ...GOING_ON, hasFailed: true })).toBe('The session failed: over, with no result');
 	});
 });
 

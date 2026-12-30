@@ -4,24 +4,25 @@
  * every request, and from the rooms' artifacts.
  */
 import { readHasRevealedViews } from '@tomatonapp/session-service';
-import { messageOfInvalidApp } from '@tomatonapp/tomaton-app';
+import { type Manifest, messageOfInvalidApp } from '@tomatonapp/tomaton-app';
 import { Data, Effect } from 'effect';
 import { type DevkitResponse, jsonResponseOf } from './response.ts';
-import { MAX_ROOT_SEED } from '../artifacts/artifacts.ts';
+import { type Artifact, type ArtifactStart, type AsyncArtifactStart, MAX_ROOT_SEED } from '../artifacts/artifacts.ts';
+import type { AsyncRooms } from './proxy/async_rooms.ts';
 import type { OpenSessions } from './proxy/open_sessions.ts';
 import { failingInWords, findRoom, listRooms, type RoomsFolder } from './proxy/proxy.ts';
-import type { SessionInDatabase } from '../session_in_database.ts';
-import type { ListedApp, RoomListData } from '../shared/room_list_data.ts';
+import type { ListedApp, ListedAppType, RoomListData } from '../shared/room_list_data.ts';
 import type { RoomPageData } from '../shared/room_page_data.ts';
 import { picturesAddressOf } from '../shared/sandbox_addresses.ts';
 import { firstShownOf, listedRoomOf, type NamedAgents, namesOfActors, personIndicesOf, roomActorsOf } from './rooms_shown.ts';
 import { agentsOf, readServedApp, roomAppOf, type ServedApp, titleOf } from './served_app.ts';
 
-/** What the pages' data is worked out from: the app, the rooms and the sessions of those opened, and the sandbox's origin, which the frame and the pictures are served from. */
+/** What the pages' data is worked out from: the app, the rooms, the sessions of the sync ones opened and the async ones held open, and the sandbox's origin, which the frame and the pictures are served from. */
 export type PagesServed = {
 	readonly appDirectory: string;
 	readonly rooms: RoomsFolder;
 	readonly sessions: OpenSessions;
+	readonly asyncRooms: AsyncRooms;
 	readonly sandboxOrigin: string;
 };
 
@@ -37,11 +38,14 @@ export const readAppNow = (appDirectory: string): Effect.Effect<ServedApp, AppUn
 		}),
 	);
 
+/** How a session of the app goes, as the form is told it. */
+const listedTypeOf = (manifest: Manifest): ListedAppType => (manifest.type === 'async' ? { type: 'async', sessionSeconds: manifest.sessionSeconds } : { type: 'sync' });
+
 /** What the room list shows of the app, and the app's agents, from the app as it is now; why it cannot be read, and no agents, when it cannot. */
 const listedAppOf = (appDirectory: string): Effect.Effect<{ readonly app: ListedApp; readonly agents: NamedAgents }> =>
 	readAppNow(appDirectory).pipe(
 		Effect.map((appNow) => ({
-			app: { title: titleOf(appNow), minActors: appNow.manifest.actors.min, maxActors: appNow.manifest.actors.max, agents: agentsOf(appNow) },
+			app: { title: titleOf(appNow), minActors: appNow.manifest.actors.min, maxActors: appNow.manifest.actors.max, agents: agentsOf(appNow), ...listedTypeOf(appNow.manifest) },
 			agents: agentsOf(appNow),
 		})),
 		Effect.catchTag('AppUnreadable', ({ message }) => Effect.succeed({ app: { message }, agents: [] })),
@@ -62,19 +66,38 @@ export const roomListDataResponseOf = (served: PagesServed): Effect.Effect<Devki
 		return jsonResponseOf({ status: 200, body: data });
 	});
 
-/** What the room page is told of the session of `service`: where it stands, and whether it has revealed views. */
-const readSessionForPage = ({ service }: Pick<SessionInDatabase, 'service'>) =>
+/** What the page of a sync room alone is told: whose views are shown first, whether its session is over, and whether it has revealed views. */
+const readSyncRoomForPage = ({ served, artifact, start: { actors } }: { readonly served: PagesServed; readonly artifact: Artifact; readonly start: ArtifactStart }) =>
 	Effect.gen(function* () {
-		return { standing: yield* service.readSceneStanding(), hasRevealedViews: yield* readHasRevealedViews(yield* service.readRecord()) };
+		const { service } = yield* served.sessions.sessionOf(artifact);
+		const standing = yield* service.readSceneStanding();
+		return {
+			type: 'sync' as const,
+			firstShown: firstShownOf({ standing, actors }),
+			isSessionOver: standing.isOver,
+			hasRevealedViews: yield* readHasRevealedViews(yield* service.readRecord()),
+		};
 	});
+
+/** What the page of an async room alone is told: whose views are shown first, its length and its countdown. The room is opened for it, so that a session that was going on when the devkit stopped goes on. */
+const readAsyncRoomForPage = ({ served, artifact, start }: { readonly served: PagesServed; readonly artifact: Artifact; readonly start: AsyncArtifactStart }) =>
+	served.asyncRooms.roomOf({ artifact, start }).pipe(
+		Effect.as({ type: 'async' as const, firstShown: firstShownOf({ actors: start.actors }), sessionSeconds: start.sessionSeconds, countdownSeconds: start.countdownSeconds }),
+	);
+
+/** What the page of a room is told by the type of the room, read in the room's line. */
+const readRoomForPage = ({ served, artifact, start }: { readonly served: PagesServed; readonly artifact: Artifact; readonly start: ArtifactStart }) => {
+	const read = Effect.gen(function* () {
+		return yield* start.type === 'async' ? readAsyncRoomForPage({ served, artifact, start }) : readSyncRoomForPage({ served, artifact, start });
+	});
+	return failingInWords(served.sessions.inLine({ roomId: artifact.roomId, effect: read }));
+};
 
 /** The data of the room page of the room `roomId`, from the app as it is now. */
 const roomPageDataOf = ({ served, roomId, appNow }: { readonly served: PagesServed; readonly roomId: string; readonly appNow: ServedApp }) =>
 	Effect.gen(function* () {
 		const { artifact, start } = yield* failingInWords(findRoom({ rooms: served.rooms, roomId }));
-		const { standing, hasRevealedViews } = yield* failingInWords(
-			served.sessions.inLine({ roomId: artifact.roomId, effect: served.sessions.sessionOf(artifact).pipe(Effect.flatMap(readSessionForPage)) }),
-		);
+		const ofItsType = yield* readRoomForPage({ served, artifact, start });
 		const { actors } = start;
 		return {
 			roomId: artifact.roomId,
@@ -86,9 +109,7 @@ const roomPageDataOf = ({ served, roomId, appNow }: { readonly served: PagesServ
 			app: roomAppOf(appNow),
 			frameAddress: `${served.sandboxOrigin}/`,
 			picturesAddress: picturesAddressOf(served.sandboxOrigin),
-			firstShown: firstShownOf({ standing, actors }),
-			isSessionOver: standing.isOver,
-			hasRevealedViews,
+			...ofItsType,
 		} satisfies RoomPageData;
 	});
 

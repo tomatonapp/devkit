@@ -45,6 +45,14 @@ describe('RoomList', () => {
 		expect(await roomListOf({})).not.toContain('takes part under');
 	});
 
+	it("asks for an async app's length, its longest unless changed, and its countdown, 5 seconds unless changed, and a sync app's form asks for neither", async () => {
+		const html = await roomListOf({ app: { ...APP, type: 'async', sessionSeconds: { min: 10, max: 20 } } });
+		expect(html).toMatch(/<input [^>]*id="session-seconds" [^>]*value="20"/u);
+		expect(html).toContain('A whole number from 10 to 20.');
+		expect(html).toMatch(/<input [^>]*id="countdown-seconds" [^>]*value="5"/u);
+		expect(await roomListOf({ app: { ...APP, type: 'sync' } })).not.toMatch(/session-seconds|countdown-seconds/u);
+	});
+
 	it('says the app cannot be read, and offers no form then', async () => {
 		const html = await roomListOf({ app: { message: 'manifest.json: is missing' } });
 		expect(html).toContain('The app cannot be read: manifest.json: is missing');

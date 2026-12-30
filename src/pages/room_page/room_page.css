@@ -41,6 +41,32 @@ main.room {
 	border: 0;
 }
 
+/* An async room's frame, as large as a sync one's, with the number of the countdown over it. */
+.counted-down {
+	position: relative;
+	display: flex;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* It takes no click, so the frame under it is reached all the same. */
+.countdown {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	min-width: 2em;
+	padding: 0 0.25em;
+	transform: translate(-50%, -50%);
+	border-radius: 16px;
+	background: var(--color-overlay);
+	color: var(--color-on-dark);
+	font-size: 6rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	pointer-events: none;
+}
+
 .controls {
 	display: flex;
 	flex-wrap: wrap;
@@ -63,7 +89,8 @@ main.room {
 	gap: 12px;
 }
 
-.controls .view-slider {
+.controls .view-slider,
+.controls .time-slider {
 	flex: 1;
 	min-width: 120px;
 }

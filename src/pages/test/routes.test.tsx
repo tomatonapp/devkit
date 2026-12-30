@@ -7,7 +7,7 @@ const ROOM: Partial<RoomPageData> = {
 	roomId: 'r1',
 	appId: 'pick-up',
 	title: 'Pick Up',
-	names: ['Ann', 'Bo'],
+	names: ['Actor 1', 'Actor 2'],
 	personIndices: [0, 1],
 	actors: [],
 	app: { localeDirectories: { 'en-US': 'en' }, defaultLocaleDirectory: 'en', directories: { en: { displayStrings: { app: 'Pick Up', agents: [] }, appStrings: {}, description: '' } } },
@@ -31,12 +31,12 @@ describe('the routes', () => {
 	it("shows a room at /<app id>/room/<room id>, from the room's data, for the room's first when the address names nobody", async () => {
 		const { html, asked } = await renderPageAt({ path: '/pick-up/room/r1', responses: { '/api/rooms/r1': { status: 200, body: ROOM } } });
 		expect(asked).toEqual(['/api/rooms/r1']);
-		expect(html).toContain('Shown as Actor 1: Bo');
+		expect(html).toContain('Shown as Actor 2<');
 	});
 
 	it('shows the actor the address names, and the audience', async () => {
 		const responses = { '/api/rooms/r1': { status: 200, body: ROOM } };
-		expect((await renderPageAt({ path: '/pick-up/room/r1?actor=0', responses })).html).toContain('Shown as Actor 0: Ann');
+		expect((await renderPageAt({ path: '/pick-up/room/r1?actor=0', responses })).html).toContain('Shown as Actor 1<');
 		expect((await renderPageAt({ path: '/pick-up/room/r1?actor=-1', responses })).html).toContain('Shown as The audience');
 	});
 

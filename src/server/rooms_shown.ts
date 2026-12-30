@@ -39,9 +39,9 @@ export const roomActorsOf = ({ actors, files }: { readonly actors: ReadonlyArray
 		return { type: 'agent', agentNumber, icon: agentIconOf({ files, agentNumber }) ?? PERSON_ICON };
 	});
 
-/** Whose views a room shows first: the first person the scene waits for, or the first person, or the audience. */
-export const firstShownOf = ({ standing, actors }: { readonly standing: SceneStanding; readonly actors: ReadonlyArray<StartedActor> }): number =>
-	standing.actorsYetToSubmit.find((actorIndex) => actors[actorIndex]?.type === 'person') ?? personIndicesOf(actors)[0] ?? AUDIENCE;
+/** Whose views a room shows first: the first person the scene waits for, where there are scenes (`standing`), or the first person, or the audience. */
+export const firstShownOf = ({ standing, actors }: { readonly standing?: SceneStanding; readonly actors: ReadonlyArray<StartedActor> }): number =>
+	standing?.actorsYetToSubmit.find((actorIndex) => actors[actorIndex]?.type === 'person') ?? personIndicesOf(actors)[0] ?? AUDIENCE;
 
 /** One room of the room list: who takes part; or why it cannot be read. */
 export const listedRoomOf = ({ listed, agents }: { readonly listed: ListedArtifact; readonly agents: NamedAgents }): ListedRoom => {

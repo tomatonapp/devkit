@@ -11,15 +11,12 @@
  */
 import { liveSessionMessageOf } from '@tomatonapp/session-controller/live-session-message';
 import type { LiveSession } from '@tomatonapp/session-service';
-import { Effect, Option, Queue } from 'effect';
-import { HttpServerRequest, HttpServerResponse } from 'effect/http';
+import { Effect, Queue } from 'effect';
+import type { HttpServerRequest, HttpServerResponse } from 'effect/http';
 import * as Socket from 'effect/socket/Socket';
-import { responseOf, textResponseOf } from '../response.ts';
+import { CLOSED_AS_OVER, CLOSED_AS_UNREADABLE, type RefusedSocketRequest, respondWithSocket } from './socket_upgrade.ts';
 
-/** The code a socket is closed with once its session is over: it was closed as it should be. */
-export const CLOSED_AS_OVER = 1000;
-/** The code a socket is closed with when the room cannot be read: something went wrong on the server. */
-export const CLOSED_AS_UNREADABLE = 1011;
+export { CLOSED_AS_OVER, CLOSED_AS_UNREADABLE } from './socket_upgrade.ts';
 
 /** The whole session of a socket's actor, as it is read when the socket is taken: the live session, or why it cannot be read. */
 export type WholeSession = { readonly value: LiveSession; readonly message?: undefined } | { readonly value?: undefined; readonly message: string };
@@ -33,12 +30,9 @@ export type SocketRequest =
 			readonly readWholeSession: Effect.Effect<WholeSession>;
 			readonly inRoomLine: <A>(effect: Effect.Effect<A>) => Effect.Effect<A>;
 	  }
-	| { readonly type: 'refused'; readonly status: number; readonly message: string };
+	| RefusedSocketRequest;
 
 type TakenSocketRequest = Extract<SocketRequest, { readonly type: 'taken' }>;
-
-/** The status a request for a socket gets when it does not ask to be upgraded to a WebSocket. */
-const UPGRADE_REQUIRED = 426;
 
 /** A socket a page opened, among its room's: the actor it is for, and the live sessions it is still to be sent, in order. */
 type Listener = {
@@ -76,26 +70,9 @@ const untilClosedByPage = (pull: Effect.Effect<unknown, Socket.SocketError>) => 
 export class RoomSockets {
 	readonly #listenersByRoom = new Map<string, Set<Listener>>();
 
-	/**
-	 * Responds to a request for a socket, read (`request`): refused, with the
-	 * status and words it was read with, as plain text, and no socket opens;
-	 * or taken, upgraded to a WebSocket and served until it closes. A request
-	 * that does not ask to be upgraded gets 426.
-	 */
+	/** Responds to a request for a socket, read (`request`): refused in words, or taken and served until it closes. */
 	respondToSocketRequest(request: SocketRequest): Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest> {
-		const sockets = this;
-		return Effect.gen(function* () {
-			if (request.type === 'refused') {
-				return responseOf(textResponseOf({ status: request.status, text: request.message }));
-			}
-			const upgraded = yield* (yield* HttpServerRequest.HttpServerRequest).upgrade.pipe(Effect.option);
-			if (Option.isNone(upgraded)) {
-				return responseOf(textResponseOf({ status: UPGRADE_REQUIRED, text: "a room's socket is opened as a WebSocket" }));
-			}
-			yield* sockets.#serve({ socket: upgraded.value, request });
-			// Nothing is written for it: the socket has responded to the request.
-			return HttpServerResponse.empty();
-		});
+		return respondWithSocket({ request, serve: (taken) => this.#serve(taken) });
 	}
 
 	/** Serves one socket, from its first message to its close: the whole session of its actor, then each live session its actor is told, until the session is over or the page closes it. */

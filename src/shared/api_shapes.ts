@@ -7,16 +7,18 @@
  * types (`server/proxy/proxy.ts`), since a request is not to be trusted to
  * be what the pages send.
  */
-import type { TomatonAction } from '@tomatonapp/session-controller';
+import type { RecordedSecond, TomatonAction } from '@tomatonapp/session-controller';
 import { Schema } from 'effect';
 
 /** An actor of a new room as a page asks for it: a person, or one of the app's agents by its id (its number). */
 export type NewActor = { readonly type: 'person' } | { readonly type: 'agent'; readonly id: string };
 
-/** What a page sends to open a room (POST /api/rooms): an actor for each place, and the root seeds as they were typed, each a number where it was written as one, so that the proxy refuses the rest in its own words; none for root seeds drawn at random. */
+/** What a page sends to open a room (POST /api/rooms): an actor for each place, and the root seeds as they were typed, each a number where it was written as one, so that the proxy refuses the rest in its own words; none for root seeds drawn at random. Of an async app, also how long the session lasts and how long it is counted down to, in seconds, each likewise as it was typed. */
 export type NewRoomRequest = {
 	readonly actors: ReadonlyArray<NewActor>;
 	readonly rootSeeds?: ReadonlyArray<number | string>;
+	readonly sessionSeconds?: number | string;
+	readonly countdownSeconds?: number | string;
 };
 
 /** What a page sends with a person's action (POST /api/rooms/<room id>/actions): the actor who sends it, the scene they were shown, and the action. */
@@ -34,6 +36,9 @@ export type RefusalResponse = typeof RefusalResponse.Type;
 export const NewRoomResponse = Schema.Struct({ roomId: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) });
 export type NewRoomResponse = typeof NewRoomResponse.Type;
 
-/** The body POST /api/rooms/<room id>/actions responds with: why the action was not taken (400), or why the session failed as it was proceeded after it (409). It responds with 204, with no body, when the action was taken. */
+/** The body POST /api/rooms/<room id>/actions responds with: why the action was not taken (400), or why the session failed as it was proceeded after it, or that the room is an async one, which takes its actions over its socket (409). It responds with 204, with no body, when the action was taken. */
 export const ActionResponse = Schema.Struct({ message: Schema.optionalKey(Schema.String) });
 export type ActionResponse = typeof ActionResponse.Type;
+
+/** What GET /api/rooms/<room id>/seconds responds with: the seconds from the one asked for, in order, fewer at the end of the session and none past it. */
+export type RoomSecondsResponse = { readonly seconds: ReadonlyArray<RecordedSecond> };

@@ -4,7 +4,7 @@
  * nothing of the devkit's. It is what the tests compare the sessions the devkit
  * keeps with.
  */
-import { AgentActorService, seedsOf, SessionService, toJsonLines, type TomatonAction } from '@tomatonapp/session-service';
+import { AgentActorService, seedsOf, SyncSessionService, toJsonLines, type TomatonAction } from '@tomatonapp/session-service';
 import { IN_MEMORY, openSessionDatabase } from '@tomatonapp/session-service/node';
 import type { TestApp } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
@@ -25,7 +25,7 @@ export const recordStraightThrough = ({ app, agentNumbers, seed, actions = [] }:
 		Effect.gen(function* () {
 			const database = yield* openSessionDatabase(IN_MEMORY);
 			const seeds = seedsOf({ seed, actorCount: agentNumbers.length });
-			const { service } = yield* SessionService.open({ database, app, actorCount: agentNumbers.length, seeds, listeners: [] });
+			const { service } = yield* SyncSessionService.open({ database, app, actorCount: agentNumbers.length, seeds, listeners: [] });
 			const agents = new Map<number, AgentActorService>();
 			for (const [actorIndex, agentNumber] of agentNumbers.entries()) {
 				const testAgent = agentNumber === undefined ? undefined : app.agents[agentNumber];

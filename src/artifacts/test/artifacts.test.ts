@@ -398,6 +398,18 @@ describe('readArtifactStart', () => {
 		expect(Effect.runSync(readArtifactStart(artifact))).toBeUndefined();
 	});
 
+	it('reads one that says its type is sync as one that says none', async () => {
+		const { artifact } = await started();
+		writeFileSync(join(artifact.directory, 'artifact.json'), JSON.stringify({ type: 'sync', appDirectory, actors: ACTORS }));
+		expect(Effect.runSync(readArtifactStart(artifact))).toEqual({ type: 'sync', appDirectory, actors: ACTORS });
+	});
+
+	it('fails on an async room\'s that does not say how long its session lasts', async () => {
+		const { artifact } = await started();
+		writeFileSync(join(artifact.directory, 'artifact.json'), JSON.stringify({ type: 'async', appDirectory, actors: ACTORS }));
+		expect(failureOf(readArtifactStart(artifact))._tag).toBe('InvalidStartFile');
+	});
+
 	it('fails on an artifact.json that does not say who takes part', async () => {
 		const { artifact } = await started();
 		writeFileSync(join(artifact.directory, 'artifact.json'), JSON.stringify({ seeds: 'one' }));

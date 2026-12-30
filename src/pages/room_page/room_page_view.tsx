@@ -1,5 +1,5 @@
 /**
- * The devkit's room page, as React: a narrow bar of the devkit's own, and
+ * The devkit's room page of a sync app, as React: a narrow bar of the devkit's own, and
  * the room under it, held by the session controller and drawn by the page: the
  * frame, the controls under it and the description beside it, connected to
  * the room over a WebSocket for the actor shown, with actions sent as
@@ -18,7 +18,7 @@ import { Effect, type Layer } from 'effect';
 import type { HttpClient } from 'effect/http';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { roomSocketAddressOf } from '../../shared/api_addresses.ts';
-import type { RoomPageData } from '../../shared/room_page_data.ts';
+import type { SyncRoomPageData } from '../../shared/room_page_data.ts';
 import { standingInWords } from '../../shared/standing.ts';
 import { sendActionByRequest } from './action_request.ts';
 import { DescriptionButton, DescriptionDrawer, descriptionOf } from './description/description_drawer.tsx';
@@ -31,7 +31,7 @@ import { ROOM_PAGE_DATA_ID } from './shown_actor.ts';
 export const FRAME_SILENT_SENTENCE = "The app's frontend has not started.";
 
 /** The room held by the session controller, connected by `connection`: the frame, a line when it has not started, the controls, and the description of the locale shown, whose words the session controller is handed. */
-const Room = ({ data, connection }: { readonly data: RoomPageData; readonly connection: RoomConnection }): ReactNode => {
+const Room = ({ data, connection }: { readonly data: SyncRoomPageData; readonly connection: RoomConnection }): ReactNode => {
 	const [locale, chooseLocale] = useRoomPageLocale();
 	const words = useMemo(() => roomWordsOf({ app: data.app, locale }), [data.app, locale]);
 	const values = useSessionController({ connection, words, actors: data.actors, frameAddress: data.frameAddress });
@@ -65,7 +65,7 @@ export const RoomPage = ({
 	pageOrigin,
 	httpClientLayer,
 }: {
-	readonly data: RoomPageData;
+	readonly data: SyncRoomPageData;
 	readonly shown: number;
 	readonly isSessionOver: boolean;
 	readonly onSessionOver: () => void;

@@ -2,7 +2,7 @@
 import { Effect } from 'effect';
 import { HttpClient, HttpClientError, HttpClientResponse } from 'effect/http';
 import { describe, expect, it } from 'vitest';
-import { requestRoomListData, requestRoomPageData } from '../page_data_request.ts';
+import { requestRoomListData, requestRoomPageData, requestRoomSeconds } from '../page_data_request.ts';
 
 const PAGE_ORIGIN = 'http://localhost:5181';
 
@@ -48,5 +48,15 @@ describe('requestRoomPageData', () => {
 		expect((await outcomeWith({ response: Response.json({ message: 'there is no room r' }, { status: 404 }), request })).outcome).toEqual({ message: 'there is no room r' });
 		expect((await outcomeWith({ response: new Response('<html>', { status: 500 }), request })).outcome).toEqual({ message: 'the server gave no answer it could read' });
 		expect((await outcomeWith({ response: new Response('<html>', { status: 200 }), request })).outcome).toEqual({ message: 'the server gave no answer it could read' });
+	});
+});
+
+describe('requestRoomSeconds', () => {
+	it('gets the seconds of the viewer from the second named, or why there are none', async () => {
+		const request = requestRoomSeconds({ pageOrigin: PAGE_ORIGIN, roomId: 'r', actorIndex: 1, from: 10 });
+		const seconds = [{ second: 10, lines: [{ elapsedMilliseconds: 10_020, view: { place: 1 } }] }];
+		const { outcome, asked } = await outcomeWith({ response: Response.json({ seconds }), request });
+		expect([outcome, asked]).toEqual([{ data: seconds }, [`GET ${PAGE_ORIGIN}/api/rooms/r/seconds?actor=1&from=10`]]);
+		expect((await outcomeWith({ response: Response.json({ message: 'the session is not over' }, { status: 409 }), request })).outcome).toEqual({ message: 'the session is not over' });
 	});
 });

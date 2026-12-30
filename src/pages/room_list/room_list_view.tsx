@@ -22,11 +22,9 @@ import { Effect, type Layer } from 'effect';
 import type { HttpClient } from 'effect/http';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import type { NewActor } from '../../shared/api_shapes.ts';
-import type { ListedApp, ListedAgent, ListedRoom, RoomListData } from '../../shared/room_list_data.ts';
+import type { ListedAgent, ListedRoom, ReadableApp, RoomListData } from '../../shared/room_list_data.ts';
+import { ClockFields, clockSentOf, firstClockOf } from './clock_fields.tsx';
 import { rootSeedsTypedOf, sendNewRoomRequest } from './new_room_request.ts';
-
-/** The app, when it can be read. */
-type AppRead = Extract<ListedApp, { readonly title: string }>;
 
 /** Who takes one place of the form, as it is chosen: `person`, or `agent:` and the agent's id. */
 type Place = string;
@@ -37,7 +35,7 @@ const PERSON_CHOICE = 'person';
 const AGENT_CHOICE_PREFIX = 'agent:';
 
 /** The places of the form as it opens: the first a person's, and the others the first agent's (or people's, for an app with none). */
-const firstPlacesOf = (app: AppRead): ReadonlyArray<Place> =>
+const firstPlacesOf = (app: ReadableApp): ReadonlyArray<Place> =>
 	Array.from({ length: app.maxActors }, (_, place) => (place === 0 || app.agents[0] === undefined ? PERSON_CHOICE : `${AGENT_CHOICE_PREFIX}${app.agents[0].id}`));
 
 /** The actor one place of the form is: a person, or the agent chosen. */
@@ -78,7 +76,7 @@ const Rooms = ({ rooms, appId }: { readonly rooms: ReadonlyArray<ListedRoom>; re
 	);
 
 /** How many actors a new room has: a choice when the app takes several numbers, and the number otherwise. */
-const ActorCountChoice = ({ app, count, onChange }: { readonly app: AppRead; readonly count: number; readonly onChange: (count: number) => void }): ReactNode => {
+const ActorCountChoice = ({ app, count, onChange }: { readonly app: ReadableApp; readonly count: number; readonly onChange: (count: number) => void }): ReactNode => {
 	const counts = Array.from({ length: app.maxActors - app.minActors + 1 }, (_, offset) => app.minActors + offset);
 	return counts.length > 1 ? (
 		<Selector id="actor-count" label="Actors" options={counts.map(String)} value={String(count)} onChange={(chosen) => onChange(Number(chosen))} width={120} />
@@ -120,7 +118,7 @@ const NewRoomForm = ({
 	pageOrigin,
 	httpClientLayer,
 }: {
-	readonly app: AppRead;
+	readonly app: ReadableApp;
 	readonly appId: string;
 	readonly maxRootSeed: number;
 	readonly pageOrigin: string;
@@ -129,6 +127,7 @@ const NewRoomForm = ({
 	const navigate = useNavigate();
 	const [count, setCount] = useState(app.minActors);
 	const [places, setPlaces] = useState(() => firstPlacesOf(app));
+	const [clock, setClock] = useState(() => firstClockOf(app));
 	const [rootSeeds, setRootSeeds] = useState('');
 	const [refusal, setRefusal] = useState('');
 	const [isOpening, setOpening] = useState(false);
@@ -139,7 +138,7 @@ const NewRoomForm = ({
 		setRefusal('');
 		setOpening(true);
 		const actors = places.slice(0, count).map(actorOfPlace);
-		void Effect.runPromise(sendNewRoomRequest({ pageOrigin, actors, rootSeeds: rootSeedsTypedOf(rootSeeds) }).pipe(Effect.provide(httpClientLayer))).then((outcome) => {
+		void Effect.runPromise(sendNewRoomRequest({ pageOrigin, actors, rootSeeds: rootSeedsTypedOf(rootSeeds), clock: clock === undefined ? undefined : clockSentOf(clock) }).pipe(Effect.provide(httpClientLayer))).then((outcome) => {
 			setOpening(false);
 			if ('roomId' in outcome) {
 				void navigate({ to: '/$appId/room/$roomId', params: { appId, roomId: outcome.roomId } });
@@ -159,6 +158,7 @@ const NewRoomForm = ({
 							<PlaceChoice key={placeIndex} agents={app.agents} placeIndex={placeIndex} place={place} onChange={(changed) => changePlace({ placeIndex, place: changed })} />
 						))}
 					</div>
+					{app.type === 'async' && clock !== undefined ? <ClockFields sessionSeconds={app.sessionSeconds} clock={clock} onChange={setClock} /> : null}
 					<TextInput
 						id="root-seeds"
 						label="Root seeds"

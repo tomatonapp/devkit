@@ -4,8 +4,8 @@
  * the text the generator writes for an app (`readFrontendTypes` of
  * `@tomatonapp/tomaton-app`), which a frontend is written against. The devkit
  * depends on both, so it checks here that they say the same: it generates
- * the types of Pick Up's app and compiles them with TypeScript together with the
- * site's, and every message of the one must be a message of the other, both
+ * the types of Pick Up's app, and those of Lanes, an async one, and compiles
+ * each with TypeScript together with the site's, and every message of the one must be a message of the other, both
  * ways. And what the session controller reads of a session and of an app is
  * what the session service and the app give.
  */
@@ -17,6 +17,7 @@ import type { LiveSession as StoredLiveSession } from '@tomatonapp/session-servi
 import { Effect } from 'effect';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { lanesFiles } from './async_apps.ts';
 
 /** The site's end of the messages, as a file on disk, found by its entry. */
 const SITE_MESSAGES = createRequire(import.meta.url).resolve('@tomatonapp/session-controller/messages');
@@ -66,11 +67,30 @@ export const anyAppIsTheSite = (message: App.MessageToFrame): MessageToFrame => 
 export const anyAppIsTaken = (message: App.MessageToSite): MessageToSite => message;
 `;
 
+/** The same, of the four messages of an async app, whose site's end is beside a sync app's. */
+const ASYNC_AGREEMENT = `
+import type * as App from './messages.ts';
+import type { AsyncMessageToFrame, AsyncMessageToSite } from ${JSON.stringify(SITE_MESSAGES.replace(/messages\.(ts|js)$/u, 'async_messages.$1'))};
+
+type SiteToFrame = AsyncMessageToFrame<App.View, App.Strings>;
+type FrameToSite = AsyncMessageToSite<App.TomatonAction>;
+
+export const sentIsRead = (message: SiteToFrame): App.MessageToFrame => message;
+export const readIsSent = (message: App.MessageToFrame): SiteToFrame => message;
+export const frameSentIsTaken = (message: App.MessageToSite): FrameToSite => message;
+export const takenIsFrameSent = (message: FrameToSite): App.MessageToSite => message;
+`;
+
 describe('the two ends of the messages', () => {
 	const generated = Effect.runSync(readFrontendTypes(validApp()));
 
 	it("say the same: Pick Up's generated types and the site's, compiled together, each a message of the other", () => {
 		expect(diagnosticsOf({ 'messages.ts': generated, 'agreement.ts': AGREEMENT })).toEqual([]);
+	}, 60_000);
+
+	it("say the same of an async app: Lanes's generated types and the site's", () => {
+		const generatedForLanes = Effect.runSync(readFrontendTypes(lanesFiles()));
+		expect(diagnosticsOf({ 'messages.ts': generatedForLanes, 'agreement.ts': ASYNC_AGREEMENT })).toEqual([]);
 	}, 60_000);
 
 	it('would tell when they did not: a field the site sends and the generated types do not have', () => {

@@ -4,7 +4,7 @@
  * straight through, and each call held to the time limits it is given, keeping
  * nothing once it is past them, or to none.
  */
-import { inTransaction, type SessionDatabase, SessionService, sessionStanding, sessionStart, agentActor, recordLine, submittedAction, AUDIENCE, REVEALED, seedsOf, toJsonLines } from '@tomatonapp/session-service';
+import { inTransaction, type SessionDatabase, SyncSessionService, sessionStanding, sessionStart, agentActor, recordLine, submittedAction, AUDIENCE, REVEALED, seedsOf, toJsonLines } from '@tomatonapp/session-service';
 import { IN_MEMORY, openSessionDatabase } from '@tomatonapp/session-service/node';
 import { guess, ownNumber, pickUp, take, type TestApp } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
@@ -181,7 +181,7 @@ describe('the time limits', () => {
 		const failure = await Effect.runPromise(
 			Effect.flip(openSessionInDatabase({ database, app: startGoingRound(), agents: [undefined, undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 3 }), timeLimits: TENTH })),
 		);
-		expect([failure, performance.now() - started < 1_000, Effect.runSync(SessionService.canResume(database)), tablesOf(database)]).toEqual([
+		expect([failure, performance.now() - started < 1_000, Effect.runSync(SyncSessionService.canResume(database)), tablesOf(database)]).toEqual([
 			expect.objectContaining({ _tag: 'StartTookTooLong', milliseconds: 100 }),
 			true,
 			false,

@@ -16,10 +16,12 @@ import { ByteSize, Context, Effect, Exit, Option, Scope } from 'effect';
 import { HttpIncomingMessage, HttpRouter, HttpServerRequest, type HttpServerResponse } from 'effect/http';
 import type * as NetAddress from 'effect/net/NetAddress';
 import type { TimeLimits } from '../session_in_database.ts';
-import { ROOM_ACTIONS_ROUTE, ROOM_ROUTE, ROOM_SOCKET_ROUTE, ROOM_VIEW_ROUTE, ROOMS_ROUTE } from '../shared/api_addresses.ts';
+import { ROOM_ACTIONS_ROUTE, ROOM_ROUTE, ROOM_SECONDS_ROUTE, ROOM_SOCKET_ROUTE, ROOM_VIEW_ROUTE, ROOMS_ROUTE } from '../shared/api_addresses.ts';
 import { PICTURE_ROUTE, PICTURES_PATH } from '../shared/sandbox_addresses.ts';
 import { readAppNow, roomListDataResponseOf, roomPageDataResponseOf } from './page_data.ts';
-import { MAX_BODY_BYTES, NOT_JSON_RESPONSE, newRoomResponseOf, type ProxyServed, readRoomSocketRequest, saysItSendsJson, sentActionResponseOf, viewResponseOf } from './proxy/api.ts';
+import { MAX_BODY_BYTES, NOT_JSON_RESPONSE, newRoomResponseOf, type ProxyServed, readRoomSocketRequest, saysItSendsJson, secondsResponseOf, sentActionResponseOf, viewResponseOf } from './proxy/api.ts';
+import { AsyncRoomSockets } from './proxy/async_room_sockets.ts';
+import { AsyncRooms } from './proxy/async_rooms.ts';
 import { OpenSessions } from './proxy/open_sessions.ts';
 import type { RoomsFolder } from './proxy/proxy.ts';
 import { RoomSockets } from './proxy/room_sockets.ts';
@@ -33,7 +35,7 @@ export type RunningServers = {
 	readonly sandboxOrigin: string;
 	/** Has both servers serve the app, from now on, behind the first port at `siteOrigin`: until then they respond with 503. */
 	readonly startServing: (siteOrigin: string) => void;
-	/** Stops serving, telling every socket still open that the devkit goes away (1001), then closes both servers. */
+	/** Stops serving, telling every socket still open that the devkit goes away (1001), closes both servers, and stops the clocks of the async rooms. */
 	readonly close: () => Promise<void>;
 };
 
@@ -43,6 +45,8 @@ type Served = {
 	readonly rooms: RoomsFolder;
 	readonly sessions: OpenSessions;
 	readonly sockets: RoomSockets;
+	readonly asyncRooms: AsyncRooms;
+	readonly asyncSockets: AsyncRoomSockets;
 	/** The first port's origin, the devkit's pages', which is the only one a room's socket is taken from. */
 	readonly siteOrigin: string;
 	readonly sandboxOrigin: string;
@@ -53,6 +57,7 @@ const proxyServedOf = (served: Served): ProxyServed => ({
 	rooms: served.rooms,
 	sessions: served.sessions,
 	sockets: served.sockets,
+	asyncRooms: served.asyncRooms,
 	siteOrigin: served.siteOrigin,
 	appDirectory: served.appDirectory,
 	agentIds: readAppNow(served.appDirectory).pipe(
@@ -93,12 +98,19 @@ const roomViewRoute = Effect.gen(function* () {
 	return responseOf(yield* viewResponseOf({ served: proxyServedOf(served), roomId: yield* addressPartOf('roomId'), query: queryOf(request) }));
 });
 
+/** GET /api/rooms/<room id>/seconds?actor=<n>&from=<second>: what that actor was shown in the seconds of an async session that is over. */
+const roomSecondsRoute = Effect.gen(function* () {
+	const served = yield* ServedService;
+	const request = yield* HttpServerRequest.HttpServerRequest;
+	return responseOf(yield* secondsResponseOf({ served: proxyServedOf(served), roomId: yield* addressPartOf('roomId'), query: queryOf(request) }));
+});
+
 /** GET /api/rooms/<room id>/socket?actor=<n>: the room's socket for that actor, or why it is refused. */
 const roomSocketRoute = Effect.gen(function* () {
 	const served = yield* ServedService;
 	const request = yield* HttpServerRequest.HttpServerRequest;
 	const read = yield* readRoomSocketRequest({ served: proxyServedOf(served), origin: request.headers.origin, roomId: yield* addressPartOf('roomId'), query: queryOf(request) });
-	return yield* served.sockets.respondToSocketRequest(read);
+	return yield* read.type === 'takenAsync' ? served.asyncSockets.respondToSocketRequest(read) : served.sockets.respondToSocketRequest(read);
 });
 
 /** POST /api/rooms: opens a room, from the JSON the request sends. */
@@ -142,6 +154,7 @@ const API_ROUTES = HttpRouter.addAll([
 	HttpRouter.route('GET', ROOMS_ROUTE, roomListDataRoute),
 	HttpRouter.route('GET', ROOM_ROUTE, roomPageDataRoute),
 	HttpRouter.route('GET', ROOM_VIEW_ROUTE, roomViewRoute),
+	HttpRouter.route('GET', ROOM_SECONDS_ROUTE, roomSecondsRoute),
 	HttpRouter.route('GET', ROOM_SOCKET_ROUTE, roomSocketRoute),
 	HttpRouter.route('POST', ROOMS_ROUTE, newRoomRoute),
 	HttpRouter.route('POST', ROOM_ACTIONS_ROUTE, sentActionRoute),
@@ -226,7 +239,7 @@ const listenWithApiAndSandbox = ({ sandboxPort, servedNow, scopes }: { readonly 
 
 /**
  * Starts the servers: listens with the `/api/` addresses, over the rooms of
- * `rooms`, each session held to `timeLimits`, and the app in
+ * `rooms`, each sync session held to `timeLimits`, and the app in
  * `appDirectory`, on a free port of this computer, and with the sandbox
  * on `sandboxPort` (0 for any free one). It responds with 503 until it is
  * told the first port's origin (`startServing`). Fails when a port cannot
@@ -245,6 +258,8 @@ export const startServers = async ({
 }): Promise<RunningServers> => {
 	const sockets = new RoomSockets();
 	const sessions = new OpenSessions(timeLimits);
+	const asyncSockets = new AsyncRoomSockets();
+	const asyncRooms = new AsyncRooms({ sessions, sockets: asyncSockets });
 	let served: Served | undefined;
 	const servedNow = (): Served | undefined => served;
 	const servers = Effect.runSync(Scope.make());
@@ -254,7 +269,12 @@ export const startServers = async ({
 		throw error;
 	});
 	const startServing = (siteOrigin: string): void => {
-		served = { appDirectory, rooms, sessions, sockets, siteOrigin, sandboxOrigin };
+		served = { appDirectory, rooms, sessions, sockets, asyncRooms, asyncSockets, siteOrigin, sandboxOrigin };
 	};
-	return { apiOrigin, sandboxOrigin, startServing, close: () => closeServers(scopes) };
+	const close = async (): Promise<void> => {
+		// The servers first, so that no request opens a room, whose clock would start, after the clocks were stopped.
+		await closeServers(scopes);
+		await Effect.runPromise(asyncRooms.close());
+	};
+	return { apiOrigin, sandboxOrigin, startServing, close };
 };

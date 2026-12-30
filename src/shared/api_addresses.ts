@@ -12,6 +12,12 @@ export const ROOM_ROUTE = '/api/rooms/:roomId';
 /** What an actor of a room is shown and may do now (GET, `?actor=<n>`), for the tools that drive the page in a browser. */
 export const ROOM_VIEW_ROUTE = '/api/rooms/:roomId/view';
 
+/** What one viewer was shown in the seconds of an async room's session that is over (GET, `?actor=<n>&from=<second>`), from the second named, or from 0, at most `MOST_SECONDS_A_REQUEST` of them. */
+export const ROOM_SECONDS_ROUTE = '/api/rooms/:roomId/seconds';
+
+/** How many seconds of a session one request is given at most. */
+export const MOST_SECONDS_A_REQUEST = 10;
+
 /** A room's socket (GET, upgraded, `?actor=<n>`). */
 export const ROOM_SOCKET_ROUTE = '/api/rooms/:roomId/socket';
 
@@ -27,6 +33,10 @@ export const roomsAddressOf = (pageOrigin: string): string => `${pageOrigin}${RO
 
 /** The address of the room page's data of the room `roomId`, on the host of `pageOrigin`. */
 export const roomAddressOf = ({ pageOrigin, roomId }: { readonly pageOrigin: string; readonly roomId: string }): string => roomAddressOn({ pageOrigin, route: ROOM_ROUTE, roomId });
+
+/** The address of the seconds of the session of the room `roomId` from second `from`, as `actorIndex` was shown them, on the host of `pageOrigin`. */
+export const roomSecondsAddressOf = ({ pageOrigin, roomId, actorIndex, from }: { readonly pageOrigin: string; readonly roomId: string; readonly actorIndex: number; readonly from: number }): string =>
+	`${roomAddressOn({ pageOrigin, route: ROOM_SECONDS_ROUTE, roomId })}?actor=${actorIndex}&from=${from}`;
 
 /** The address a room's actions are sent to, on the host of `pageOrigin`. */
 export const roomActionsAddressOf = ({ pageOrigin, roomId }: { readonly pageOrigin: string; readonly roomId: string }): string =>

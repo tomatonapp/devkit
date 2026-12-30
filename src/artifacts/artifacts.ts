@@ -3,7 +3,7 @@
  * is the directory `<app id>/<room id>` in the artifact directory, holding
  * `artifact.json`, who takes part and where the app was read from, and
  * `room.sqlite`, the session and its agent actors, in the session service's
- * tables.
+ * tables. What is an async room's alone is in `async_artifacts.ts`.
  *
  * Its functions take the directories they are given as they are given (a
  * relative one is from the process's working directory) and return Effects.
@@ -21,17 +21,18 @@ import {
 	independentSeedsOf,
 	inTransaction,
 	type LiveSession,
+	type SessionDatabase,
 	type SessionFailure,
 	type MigrationFailed,
 	type ActionSequencerRefused,
 	type RecordRefused,
 	type Refused,
 	rootSeedCountOf,
-	type Seeds,
 	type SeedsRefused,
 	type ServiceRefused,
 	type SceneReport,
 	type UnfitStoredSession,
+	type ViewerRefused,
 } from '@tomatonapp/session-service';
 import { sessionDatabaseAt, openSessionDatabase } from '@tomatonapp/session-service/node';
 import { type InvalidApp, messageOfInvalidApp } from '@tomatonapp/tomaton-app';
@@ -47,7 +48,7 @@ import {
 	type TimeLimits,
 } from '../session_in_database.ts';
 import { isRoomId, ROOM_ID_RANDOM_BYTES, roomIdOf } from './room_id.ts';
-import { type ActorCountRefused, type NoSuchAgent, readSessionFiles, type SessionFiles } from './session_files.ts';
+import { type ActorCountRefused, type NoSuchAgent, readSessionFiles, type SessionSecondsRefused, type SyncSessionHasNoClock } from './session_files.ts';
 
 export { isRoomId } from './room_id.ts';
 
@@ -80,13 +81,33 @@ export class NoAppId extends Data.TaggedError('NoAppId')<{ readonly appDirectory
 const GivenActor = Schema.Union([Schema.Struct({ type: Schema.Literal('person') }), Schema.Struct({ type: Schema.Literal('agent'), id: Schema.String })]);
 export type GivenActor = typeof GivenActor.Type;
 
-/** What an artifact says about itself, in `artifact.json`, written once when the artifact is made: no name, no seed, and nothing of where its session stands, which are its database's. */
-export const ArtifactStart = Schema.Struct({
+/** What the artifact of a room of either type says about itself. */
+const startOfEveryType = {
 	/** The app's folder, which the tomaton and the agents were read from, as an absolute path. */
 	appDirectory: Schema.String,
 	/** Each actor as it was given, in actor order. */
 	actors: Schema.Array(GivenActor),
+};
+
+/** An agent actor of an async room that is frozen, and what it failed with: where in its agent's JSON, and what. */
+const FrozenAgent = Schema.Struct({ actorIndex: Schema.Int, path: Schema.String, message: Schema.String });
+export type FrozenAgent = typeof FrozenAgent.Type;
+
+/** A sync room's: written without its type, which is what a file that says none is. */
+const SyncArtifactStart = Schema.Struct({ type: Schema.optionalKey(Schema.Literal('sync')), ...startOfEveryType });
+
+/** An async room's: also how long its session lasts, how long it was counted down to, and which of its agents are frozen, which is added as they are. */
+const AsyncArtifactStart = Schema.Struct({
+	type: Schema.Literal('async'),
+	...startOfEveryType,
+	sessionSeconds: Schema.Int,
+	countdownSeconds: Schema.Int,
+	frozenAgents: Schema.Array(FrozenAgent),
 });
+export type AsyncArtifactStart = typeof AsyncArtifactStart.Type;
+
+/** What an artifact says about itself, in `artifact.json`: the type of its room, no name, no seed, and nothing of where its session stands, which are its database's. */
+export const ArtifactStart = Schema.Union([SyncArtifactStart, AsyncArtifactStart]);
 export type ArtifactStart = typeof ArtifactStart.Type;
 
 /** The largest root seed a session may be given: each is a 32-bit number. */
@@ -223,8 +244,8 @@ export const readArtifactStart = Effect.fn('readArtifactStart')(function* (artif
 	return yield* Schema.decodeUnknownEffect(ArtifactStart)(written).pipe(Effect.mapError((error) => new InvalidStartFile({ file, reason: error.message })));
 });
 
-/** The session an artifact keeps, opened at once, as its tables were made with it, and resumed with its agent actors, held to `timeLimits` when they are given. Fails when it has no `room.sqlite`, as a room kept before rooms were databases has none, or it cannot be opened or resumed. */
-export const openArtifactSession = ({ artifact, timeLimits }: { readonly artifact: Artifact; readonly timeLimits?: TimeLimits | undefined }) => {
+/** The database an artifact keeps its session in. Fails when it has no `room.sqlite`, as a room kept before rooms were databases has none, or it cannot be opened. */
+export const openArtifactDatabase = (artifact: Artifact): Effect.Effect<SessionDatabase, Unreadable> => {
 	const file = join(artifact.directory, ROOM_DATABASE_FILE);
 	return Effect.try({
 		try: () => {
@@ -234,48 +255,38 @@ export const openArtifactSession = ({ artifact, timeLimits }: { readonly artifac
 			return sessionDatabaseAt(file);
 		},
 		catch: (error) => new Unreadable({ file, reason: messageOf(error) }),
-	}).pipe(Effect.flatMap((database) => resumeSessionInDatabase({ database, timeLimits })));
+	});
 };
 
-/** Writes the files of a new artifact, in a directory it makes where none may be, and starts its session there, held to `timeLimits` when they are given: `artifact.json`, then `room.sqlite` with its tables and the session started, in one transaction. */
-const writeStartedArtifact = Effect.fn(function* ({
+/** The session an artifact keeps, opened at once, as its tables were made with it, and resumed with its agent actors, held to `timeLimits` when they are given. Fails when its database cannot be opened, or its session cannot be resumed. */
+export const openArtifactSession = ({ artifact, timeLimits }: { readonly artifact: Artifact; readonly timeLimits?: TimeLimits | undefined }) =>
+	openArtifactDatabase(artifact).pipe(Effect.flatMap((database) => resumeSessionInDatabase({ database, timeLimits })));
+
+/** Writes `artifact.json`, which says `start`. */
+export const writeArtifactStart = ({ artifact, start }: { readonly artifact: Artifact; readonly start: ArtifactStart }): Effect.Effect<void, Unwritable> =>
+	writeText({ file: join(artifact.directory, START_FILE), text: toJsonText(start) });
+
+/** Writes the files of a new artifact, in a directory it makes where none may be, and starts its session there: `artifact.json`, then `room.sqlite`, whose session `openSession` opens and gives. Nothing is kept of an artifact whose session could not be started. */
+export const writeStartedArtifact = <Session, Failure>({
 	artifact,
 	start,
-	sessionFiles,
-	seeds,
-	timeLimits,
+	openSession,
 }: {
 	readonly artifact: Artifact;
 	readonly start: ArtifactStart;
-	readonly sessionFiles: SessionFiles;
-	readonly seeds: Seeds;
-	readonly timeLimits: TimeLimits | undefined;
-}) {
-	yield* makeArtifactDirectory(artifact);
-	yield* writeText({ file: join(artifact.directory, START_FILE), text: toJsonText(start) });
-	const database = yield* openSessionDatabase(join(artifact.directory, ROOM_DATABASE_FILE));
-	const { session, sceneReport } = yield* openSessionInDatabase({ database, ...sessionFiles, seeds, timeLimits });
-	return { session, started: sceneReport };
-});
+	readonly openSession: (database: SessionDatabase) => Effect.Effect<Session, Failure>;
+}) =>
+	Effect.gen(function* () {
+		yield* makeArtifactDirectory(artifact);
+		return yield* writeArtifactStart({ artifact, start }).pipe(
+			Effect.andThen(openSessionDatabase(join(artifact.directory, ROOM_DATABASE_FILE))),
+			Effect.flatMap(openSession),
+			Effect.tapError(() => removeArtifactDirectory(artifact)),
+		);
+	});
 
-/**
- * Starts a session and keeps it as a new artifact in `artifactDirectory`, in
- * its app's folder, under a new room id, and proceeds it as far as its
- * agents take it, held to `timeLimits` when they are given. Gives the
- * artifact, its session, and each scene report: the start, then each scene
- * applied or the failure that ended the session, which is kept all the same.
- * Nothing is kept when the app's rules are not valid, it does not take so many
- * actors, or the session cannot be started, or not in time.
- */
-export const startArtifact = Effect.fn('startArtifact')(function* ({
-	appDirectory,
-	actors,
-	rootSeeds,
-	artifactDirectory,
-	appId: givenAppId,
-	roomId: givenRoomId,
-	timeLimits,
-}: {
+/** What an artifact is started with: the app, who takes part, and where it is kept. */
+export interface ArtifactToStart {
 	/** The app's folder, of which only `manifest.json` and `schema/` are read. */
 	readonly appDirectory: string;
 	/** Each actor in actor order; one agent may be several actors. */
@@ -287,19 +298,40 @@ export const startArtifact = Effect.fn('startArtifact')(function* ({
 	readonly appId?: string;
 	/** The room id the artifact is kept under, drawn with `drawRoomId` by whoever must know it before the room is opened; drawn here when none is given. */
 	readonly roomId?: string | undefined;
-	/** How long a scene and an agent's question may take; none for as long as an advance takes. */
-	readonly timeLimits?: TimeLimits | undefined;
-}) {
+}
+
+/** Reads what a new artifact needs before anything of it is written: which artifact it is, what its session is opened with, and its seeds. Fails when the app's rules are not valid or it does not take these actors. */
+export const prepareArtifact = Effect.fn('prepareArtifact')(function* ({ appDirectory, actors, rootSeeds, artifactDirectory, appId: givenAppId, roomId: givenRoomId }: ArtifactToStart) {
 	const appId = givenAppId === undefined ? yield* requireAppId(appDirectory) : yield* requirePlainAppId({ appId: givenAppId, appDirectory });
 	const sessionFiles = yield* readSessionFiles({ appDirectory, agentIds: actors.map((actor) => (actor.type === 'agent' ? actor.id : undefined)) });
 	const seeds = yield* makeSeeds({ rootSeeds, actorCount: actors.length });
 	const roomId = givenRoomId === undefined ? yield* drawRoomId : yield* requireRoomId(givenRoomId);
-	const artifact = artifactOf({ artifactDirectory, appId, roomId });
-	const start: ArtifactStart = { appDirectory: resolve(appDirectory), actors };
-	const { session, started } = yield* writeStartedArtifact({ artifact, start, sessionFiles, seeds, timeLimits }).pipe(
-		Effect.tapError((failure) => (failure._tag === 'Unwritable' && failure.file === artifact.directory ? Effect.void : removeArtifactDirectory(artifact))),
-	);
-	const sceneReports: ReadonlyArray<SceneReport> = [started, ...(yield* proceedSession(session))];
+	return { artifact: artifactOf({ artifactDirectory, appId, roomId }), sessionFiles, seeds };
+});
+
+/**
+ * Starts a session of a sync app and keeps it as a new artifact in `artifactDirectory`, in
+ * its app's folder, under a new room id, and proceeds it as far as its
+ * agents take it, held to `timeLimits` when they are given. Gives the
+ * artifact, its session, and each scene report: the start, then each scene
+ * applied or the failure that ended the session, which is kept all the same.
+ * Nothing is kept when the app's rules are not valid, it does not take so many
+ * actors, or the session cannot be started, or not in time.
+ */
+export const startArtifact = Effect.fn('startArtifact')(function* ({
+	timeLimits,
+	...toStart
+}: ArtifactToStart & {
+	/** How long a scene and an agent's question may take; none for as long as an advance takes. */
+	readonly timeLimits?: TimeLimits | undefined;
+}) {
+	const { artifact, sessionFiles, seeds } = yield* prepareArtifact(toStart);
+	const { session, sceneReport } = yield* writeStartedArtifact({
+		artifact,
+		start: { appDirectory: resolve(toStart.appDirectory), actors: toStart.actors },
+		openSession: (database) => openSessionInDatabase({ database, ...sessionFiles, seeds, timeLimits }),
+	});
+	const sceneReports: ReadonlyArray<SceneReport> = [sceneReport, ...(yield* proceedSession(session))];
 	return { artifact, session, sceneReports };
 });
 
@@ -376,6 +408,8 @@ export type ArtifactFailure =
 	| UnreadableDirectory
 	| InvalidApp
 	| ActorCountRefused
+	| SessionSecondsRefused
+	| SyncSessionHasNoClock
 	| NoSuchAgent
 	| InvalidTomaton
 	| NotAPerson
@@ -389,10 +423,14 @@ export type ArtifactFailure =
 	| Refused
 	| ActionSequencerRefused
 	| RecordRefused
-	| SeedsRefused;
+	| SeedsRefused
+	| ViewerRefused;
 
 /** What is wrong with a tomaton, one mistake on each line: where in its JSON, and what. */
 const mistakeLinesOf = (mistakes: InvalidTomaton['mistakes']): string => mistakes.map(({ path, message }) => `  ${path === '' ? '(top level)' : path}: ${message}`).join('\n');
+
+/** How many seconds a session of an async app may last, in words. */
+const secondsAllowedInWords = ({ shortest, longest }: Pick<SessionSecondsRefused, 'shortest' | 'longest'>): string => (shortest === longest ? `${longest}` : `a whole number from ${shortest} to ${longest}`);
 
 /** What went wrong with an artifact's session, in words, as the command line prints it and the devkit's proxy responds with it. */
 export const messageOfFailure = (failure: ArtifactFailure): string => {
@@ -415,6 +453,10 @@ export const messageOfFailure = (failure: ArtifactFailure): string => {
 			return messageOfInvalidApp(failure);
 		case 'ActorCountRefused':
 			return `refused: this app takes ${failure.fewest === failure.most ? failure.most : `${failure.fewest} to ${failure.most}`} actors, not ${failure.actorCount}`;
+		case 'SessionSecondsRefused':
+			return `refused: a session of this app lasts ${secondsAllowedInWords(failure)} seconds, not ${failure.sessionSeconds}`;
+		case 'SyncSessionHasNoClock':
+			return 'refused: this app is a sync one, whose session goes scene by scene: it is given no length and no countdown';
 		case 'NoSuchAgent':
 			return `refused: this app has no agent ${failure.id}: its agents are numbered from 0 to ${failure.agentCount - 1}`;
 		case 'InvalidTomaton':
@@ -437,6 +479,7 @@ export const messageOfFailure = (failure: ArtifactFailure): string => {
 		case 'ActionSequencerRefused':
 		case 'RecordRefused':
 		case 'SeedsRefused':
+		case 'ViewerRefused':
 			return `refused: ${failure.message}`;
 	}
 };

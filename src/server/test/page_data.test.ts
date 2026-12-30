@@ -4,16 +4,20 @@ import { join } from 'node:path';
 import { jsonBytesOf, ownNumber, pickUp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
+import { writeLanes } from '../../test/async_apps.ts';
 import { APP_ID, writePickUp, writeWholeApp } from '../../test/test_app.ts';
 import { roomListDataResponseOf, roomPageDataResponseOf } from '../page_data.ts';
+import { AsyncRoomSockets } from '../proxy/async_room_sockets.ts';
+import { AsyncRooms } from '../proxy/async_rooms.ts';
 import { OpenSessions } from '../proxy/open_sessions.ts';
-import { openRoom, roomsFolderOf } from '../proxy/proxy.ts';
+import { openAsyncRoom, openRoom, roomsFolderOf } from '../proxy/proxy.ts';
 
 const pickUpApp = writePickUp('page-data');
 afterAll(pickUpApp.remove);
 const { appDirectory } = pickUpApp;
 const rooms = roomsFolderOf({ artifactDirectory: pickUpApp.artifactDirectory, appId: APP_ID });
-const served = { appDirectory, rooms, sessions: new OpenSessions(), sandboxOrigin: 'http://localhost:5182' };
+const sessions = new OpenSessions();
+const served = { appDirectory, rooms, sessions, asyncRooms: new AsyncRooms({ sessions, sockets: new AsyncRoomSockets() }), sandboxOrigin: 'http://localhost:5182' };
 
 /** The JSON of a response, once it is worked out, with its status. */
 const read = async (response: ReturnType<typeof roomListDataResponseOf>) => {
@@ -54,5 +58,19 @@ describe('the data of the pages', () => {
 		const { body } = await read(roomPageDataResponseOf({ served: servedOwnNumber, roomId: artifact.roomId }));
 		ownNumberApp.remove();
 		expect([body.isSessionOver, body.hasRevealedViews]).toEqual([true, true]);
+	});
+	it('says the type of the app and of the room, and of an async one its length and its countdown', async () => {
+		expect((await read(roomListDataResponseOf(served))).body.app.type).toBe('sync');
+		const lanesApp = writeLanes({ name: 'page-data-async' });
+		const lanesRooms = roomsFolderOf({ artifactDirectory: lanesApp.artifactDirectory, appId: APP_ID });
+		const servedLanes = { ...served, appDirectory: lanesApp.appDirectory, rooms: lanesRooms };
+		const newRoom = { actors: [{ type: 'agent', id: '0' }, { type: 'person' }] as const, rootSeeds: undefined };
+		const { artifact } = await Effect.runPromise(openAsyncRoom({ rooms: lanesRooms, appDirectory: lanesApp.appDirectory, newRoom, clock: { sessionSeconds: 12 } }));
+		const list = await read(roomListDataResponseOf(servedLanes));
+		const page = await read(roomPageDataResponseOf({ served: servedLanes, roomId: artifact.roomId }));
+		await Effect.runPromise(servedLanes.asyncRooms.close());
+		lanesApp.remove();
+		expect(list.body).toMatchObject({ app: { title: 'Lanes', type: 'async', sessionSeconds: { min: 10, max: 20 } }, rooms: [{ roomId: artifact.roomId }] });
+		expect(page).toMatchObject({ status: 200, body: { type: 'async', title: 'Lanes', names: ['Steps', 'Actor 2'], personIndices: [1], firstShown: 1, sessionSeconds: 12, countdownSeconds: 5 } });
 	});
 });

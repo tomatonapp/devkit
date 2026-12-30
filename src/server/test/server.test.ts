@@ -4,11 +4,13 @@ import { join } from 'node:path';
 import { guess, take, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_TIME_LIMITS } from '../../start_devkit.ts';
+import { writeLanes } from '../../test/async_apps.ts';
 import { ownNumberAtOnce } from '../../test/changed_apps.ts';
 import { takeGoingRound } from '../../test/going_round.ts';
 import { rootSeedsFrom } from '../../test/root_seeds.ts';
 import { APP_ID, scriptHashOf, writePickUp, writeWholeApp } from '../../test/test_app.ts';
 import { roomsFolderOf } from '../proxy/proxy.ts';
+import { openSocketAt, until } from '../proxy/test/socket_server.ts';
 import { type RunningServers, startServers } from '../server.ts';
 
 /** The origin the first port would have: the server is told it, and does not listen there. */
@@ -233,4 +235,54 @@ describe('what a viewer is sent', () => {
 		const views: ReadonlyArray<Sent> = await Promise.all(viewers.map(async (viewer) => (await fetch(`${shown.apiOrigin}/api/rooms/${roomId}/view?actor=${viewer}`)).json()));
 		expect(views.map((view) => numbersIn([view]))).toEqual(numbers);
 	});
+});
+
+describe('an async room', () => {
+	const lanesApp = writeLanes({ name: 'servers-async' });
+	afterAll(lanesApp.remove);
+	/** The devkit's servers for Lanes, serving. */
+	const startLanes = async (): Promise<RunningServers> => {
+		const started = await startServers({ appDirectory: lanesApp.appDirectory, rooms: roomsFolderOf({ artifactDirectory: lanesApp.artifactDirectory, appId: APP_ID }), sandboxPort: 0, timeLimits: DEFAULT_TIME_LIMITS });
+		started.startServing(SITE_ORIGIN);
+		return started;
+	};
+	const socketOf = ({ running, roomId, viewer }: { readonly running: RunningServers; readonly roomId: string; readonly viewer: number }) =>
+		openSocketAt({ address: `${running.apiOrigin.replace('http', 'ws')}/api/rooms/${roomId}/socket?actor=${viewer}`, origin: SITE_ORIGIN });
+
+	it('counts down, takes a person\'s action from their socket and shows it to the others, and goes on once the devkit is started again', async () => {
+		const running = await startLanes();
+		const response = await fetch(`${running.apiOrigin}/api/rooms`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ actors: [{ type: 'person' }, { type: 'person' }], sessionSeconds: 10 }),
+		});
+		const { roomId } = (await response.json()) as { readonly roomId: string };
+		const [ann, bo, audience] = await Promise.all([0, 1, -1].map((viewer) => socketOf({ running, roomId, viewer })));
+		if (ann === undefined || bo === undefined || audience === undefined) {
+			throw new Error('a socket is missing');
+		}
+		expect([ann.messages[0], Number(ann.messages[0]?.['millisecondsUntilStart']) > 4_000]).toEqual([expect.objectContaining({ type: 'asyncSession', actorIndex: 0, elapsedMilliseconds: 0, sessionMilliseconds: 10_000 }), true]);
+
+		// The countdown is as long as `until` waits at most.
+		await until(() => ann.messages.length > 1);
+		await until(() => ann.messages.length > 1);
+		expect(ann.messages[1]).toMatchObject({ type: 'asyncSession', millisecondsUntilStart: 0 });
+		ann.socket.send(JSON.stringify({ type: 'action', action: { step: 1 } }));
+		await until(() => audience.messages.some(({ type }) => type === 'asyncView'));
+		expect(audience.messages.at(-1)).toMatchObject({ type: 'asyncView', view: { place: 1 } });
+		expect(ann.messages.at(-1)).toMatchObject({ type: 'asyncView', view: { place: 1 } });
+		expect(bo.messages.map(({ type }) => type)).toEqual(['asyncSession', 'asyncSession']);
+		// Long enough for a second of the session to be kept.
+		await new Promise((resolveWait) => setTimeout(resolveWait, 1_500));
+		await running.close();
+		await until(() => ann.closedWith !== undefined);
+
+		const again = await startLanes();
+		const resumed = await socketOf({ running: again, roomId, viewer: 0 });
+		const seconds = await fetch(`${again.apiOrigin}/api/rooms/${roomId}/seconds?actor=0`);
+		expect([seconds.status, await seconds.json()]).toEqual([409, { message: 'the session is not over' }]);
+		await again.close();
+		expect(resumed.messages[0]).toMatchObject({ type: 'asyncSession', millisecondsUntilStart: 0, view: { place: 1 } });
+		expect(Number(resumed.messages[0]?.['elapsedMilliseconds'])).toBeGreaterThanOrEqual(990);
+	}, 30_000);
 });

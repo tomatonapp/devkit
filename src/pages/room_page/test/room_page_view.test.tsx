@@ -1,14 +1,15 @@
 /** The room page as it is first drawn, through the pages' router (`test/test_pages.tsx`): the devkit's bar, the room the session controller holds with the controls and the description the page draws, and its data for the tools. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { RoomPageData } from '../../../shared/room_page_data.ts';
+import type { SyncRoomPageData } from '../../../shared/room_page_data.ts';
 import { renderPageAt } from '../../test/test_pages.tsx';
 
 /** English, with a description, for en-US, and Japanese, with none, for ja-JP. */
-const DATA: RoomPageData = {
+const DATA: SyncRoomPageData = {
+	type: 'sync',
 	roomId: 'r1',
 	appId: 'pick-up',
 	title: 'Pick Up',
-	names: ['Ann', 'Takes the most', 'Bo'],
+	names: ['Actor 1', 'Takes the most', 'Actor 3'],
 	personIndices: [0, 2],
 	actors: [],
 	app: {
@@ -27,7 +28,7 @@ const DATA: RoomPageData = {
 };
 
 /** The room page of `data` at `path`, as HTML. */
-const pageOf = async ({ data = DATA, path = '/pick-up/room/r1?actor=2' }: { readonly data?: RoomPageData; readonly path?: string } = {}): Promise<string> =>
+const pageOf = async ({ data = DATA, path = '/pick-up/room/r1?actor=2' }: { readonly data?: SyncRoomPageData; readonly path?: string } = {}): Promise<string> =>
 	(await renderPageAt({ path, responses: { '/api/rooms/r1': { status: 200, body: data } } })).html;
 
 describe('RoomPage', () => {
@@ -43,12 +44,18 @@ describe('RoomPage', () => {
 	it('has the link back, the app and the room, and whose views are shown, with a menu of the others', () => {
 		expect(html).toMatch(/<a [^>]*href="\/"[^>]*><span [^>]*>All rooms<\/span><\/a>/u);
 		expect(html).toMatch(/>Pick Up<\/span><span [^>]*>Room r1<\/span>/u);
-		expect(html).toMatch(/<div id="shown-actor" data-actor="2"><button [^>]*aria-haspopup="menu"[^>]*>.*?Shown as Actor 2: Bo<\/span>/u);
+		expect(html).toMatch(/<div id="shown-actor" data-actor="2"><button [^>]*aria-haspopup="menu"[^>]*>.*?Shown as Actor 3<\/span>/u);
 	});
 
-	it("shows the audience, or the room's first, when the address names no person", async () => {
+	it("shows the audience, or the room's first, when the address names nobody", async () => {
 		expect(await pageOf({ path: '/pick-up/room/r1?actor=-1' })).toContain('Shown as The audience');
-		expect(await pageOf({ path: '/pick-up/room/r1?actor=1' })).toContain('<div id="shown-actor" data-actor="2">');
+		expect(await pageOf({ path: '/pick-up/room/r1?actor=3' })).toContain('<div id="shown-actor" data-actor="2">');
+	});
+
+	it("shows an agent once the session is over, and the room's first while it goes on", async () => {
+		const path = '/pick-up/room/r1?actor=1';
+		expect(await pageOf({ path, data: { ...DATA, isSessionOver: true } })).toContain('Shown as Actor 2: Takes the most');
+		expect(await pageOf({ path })).toContain('<div id="shown-actor" data-actor="2">');
 	});
 
 	it('shows the revealed views once the session is over, and the room\'s first while it goes on', async () => {

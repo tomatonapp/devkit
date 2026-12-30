@@ -18,20 +18,23 @@ const outcomeOfResponse = (response: HttpClientResponse.HttpClientResponse): Eff
 		Effect.orElseSucceed((): NewRoomOutcome => ({ message: 'the server gave no answer it could read' })),
 	);
 
-/** What is sent to open a room of `actors`: no root seeds are sent for none typed. */
-const newRoomRequestOf = ({ actors, rootSeeds }: { readonly actors: ReadonlyArray<NewActor>; readonly rootSeeds: ReadonlyArray<number | string> | undefined }): NewRoomRequest =>
-	rootSeeds === undefined ? { actors } : { actors, rootSeeds };
-
-/** Asks the proxy on the host of `pageOrigin` to open a room of `actors`. It never fails: a server that cannot be reached is said in words too. */
-export const sendNewRoomRequest = ({
-	pageOrigin,
-	actors,
-	rootSeeds,
-}: {
-	readonly pageOrigin: string;
+/** A room to ask for: who takes part, the root seeds typed, none for ones drawn at random, and, of an async app alone, its session's length and its countdown (`clock`). */
+type AskedRoom = {
 	readonly actors: ReadonlyArray<NewActor>;
 	readonly rootSeeds: ReadonlyArray<number | string> | undefined;
+	readonly clock?: Pick<NewRoomRequest, 'sessionSeconds' | 'countdownSeconds'> | undefined;
+};
+
+/** What is sent to open a room: nothing is said of root seeds none of which were typed. */
+const newRoomRequestOf = ({ actors, rootSeeds, clock }: AskedRoom): NewRoomRequest => ({ actors, ...(rootSeeds === undefined ? {} : { rootSeeds }), ...clock });
+
+/** Asks the proxy on the host of `pageOrigin` to open a room. It never fails: a server that cannot be reached is said in words too. */
+export const sendNewRoomRequest = ({
+	pageOrigin,
+	...asked
+}: AskedRoom & {
+	readonly pageOrigin: string;
 }): Effect.Effect<NewRoomOutcome, never, HttpClient.HttpClient> =>
-	HttpClient.execute(HttpClientRequest.post(roomsAddressOf(pageOrigin)).pipe(HttpClientRequest.bodyJsonUnsafe(newRoomRequestOf({ actors, rootSeeds })))).pipe(
+	HttpClient.execute(HttpClientRequest.post(roomsAddressOf(pageOrigin)).pipe(HttpClientRequest.bodyJsonUnsafe(newRoomRequestOf(asked)))).pipe(
 		Effect.matchEffect({ onFailure: () => Effect.succeed<NewRoomOutcome>({ message: 'the server cannot be reached' }), onSuccess: outcomeOfResponse }),
 	);

@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { bytesOf, jsonBytesOf, MANIFEST, pickUp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
+import { lanes, lanesManifest } from '../../test/async_apps.ts';
 import { writeApp } from '../../test/test_app.ts';
-import { ActorCountRefused, isAgentNumberWritten, NoSuchAgent, readSessionFiles } from '../session_files.ts';
+import { ActorCountRefused, checkSessionSeconds, isAgentNumberWritten, NoSuchAgent, readAppManifest, readSessionFiles, SessionSecondsRefused } from '../session_files.ts';
 
 const folder = mkdtempSync(join(tmpdir(), 'tomaton-session-files-'));
 afterAll(() => {
@@ -62,6 +63,29 @@ describe('readSessionFiles', () => {
 
 	it.each(['2', '-1', '../0', 'takes'])('refuses the agent %s, which the app does not have', (id) => {
 		expect(failureOf({ appDirectory: written(), agentIds: [undefined, id] })).toEqual(new NoSuchAgent({ id, agentCount: 2 }));
+	});
+});
+
+describe('readAppManifest', () => {
+	it('gives the manifest, which says the type of the app, whatever its schema/ holds', () => {
+		const appDirectory = written({ 'schema/main.json': undefined });
+		expect(Effect.runSync(readAppManifest(appDirectory))).toMatchObject({ type: 'sync', actors: { min: 2, max: 4 } });
+	});
+
+	it('fails for an app without one, and for a folder that is not there', () => {
+		expect(Effect.runSync(Effect.flip(readAppManifest(written({ 'manifest.json': undefined }))))).toMatchObject({ _tag: 'InvalidApp', file: 'manifest.json' });
+		expect(Effect.runSync(Effect.flip(readAppManifest(join(folder, 'nowhere'))))).toMatchObject({ _tag: 'UnreadableDirectory' });
+	});
+});
+
+describe('checkSessionSeconds', () => {
+	const manifest = lanesManifest(lanes());
+
+	it("takes a whole number of seconds from the manifest's shortest to its longest, and no other", () => {
+		expect([10, 15, 20].map((sessionSeconds) => Effect.runSync(checkSessionSeconds({ sessionSeconds, manifest })))).toEqual([undefined, undefined, undefined]);
+		expect([9, 21, 10.5, Number.NaN].map((sessionSeconds) => Effect.runSync(Effect.flip(checkSessionSeconds({ sessionSeconds, manifest }))))).toEqual(
+			[9, 21, 10.5, Number.NaN].map((sessionSeconds) => new SessionSecondsRefused({ sessionSeconds, shortest: 10, longest: 20 })),
+		);
 	});
 });
 

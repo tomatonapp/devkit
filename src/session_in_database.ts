@@ -21,7 +21,7 @@ import {
 	type SessionApp,
 	type SessionDatabase,
 	type SessionFailure,
-	SessionService,
+	SyncSessionService,
 	sessionFailureOfAgent,
 	AgentActorService,
 	type ActorState,
@@ -39,7 +39,7 @@ export interface TimeLimits {
 /** A session kept in a database: its service, the service of each actor that has an agent, by actor index, and the time limits it is held to, if any. Each service holds what it read for as long as it is held. */
 export interface SessionInDatabase {
 	readonly database: SessionDatabase;
-	readonly service: SessionService;
+	readonly service: SyncSessionService;
 	readonly agentActorServices: ReadonlyMap<number, AgentActorService>;
 	readonly timeLimits?: TimeLimits | undefined;
 }
@@ -81,15 +81,28 @@ export const secondsInWordsOf = (milliseconds: number): string => {
 	return `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
 };
 
+/** `effect` held to `milliseconds`: it pauses every few operations, so that the time is heard, and once the time has passed it is stopped at a pause and fails with `tookTooLong`. One expression is never cut short. */
+export const withinTime = <Value, Failure, TookTooLong>({
+	effect,
+	milliseconds,
+	tookTooLong,
+}: {
+	readonly effect: Effect.Effect<Value, Failure>;
+	readonly milliseconds: number;
+	readonly tookTooLong: TookTooLong;
+}): Effect.Effect<Value, Failure | TookTooLong> =>
+	effect.pipe(
+		Effect.timeoutOrElse({ duration: milliseconds, orElse: () => Effect.fail(tookTooLong) }),
+		Effect.provideService(References.MaxOpsBeforeYield, OPERATIONS_BETWEEN_PAUSES),
+	);
+
 /**
  * `effect`, a call of the session service with whatever the devkit writes
  * beside it, run in one transaction of `database` that may pause, so that it
  * is held to `milliseconds`: committed when it succeeds in time, and rolled
  * back when it fails, dies or is interrupted, or once the time has passed,
- * when it fails with `tookTooLong`. It pauses every few operations, so that
- * the time is heard; one expression is never cut short. Nothing else may use
- * `database` until it has ended, which the server's line of a room's calls
- * sees to.
+ * when it fails with `tookTooLong`. Nothing else may use `database` until it
+ * has ended, which the server's line of a room's calls sees to.
  */
 const inTransactionWithinTime = <Value, Failure, TookTooLong>({
 	database,
@@ -104,11 +117,7 @@ const inTransactionWithinTime = <Value, Failure, TookTooLong>({
 }): Effect.Effect<Value, Failure | TookTooLong> =>
 	Effect.acquireUseRelease(
 		Effect.sync(() => database.run('BEGIN')),
-		() =>
-			effect.pipe(
-				Effect.timeoutOrElse({ duration: milliseconds, orElse: () => Effect.fail(tookTooLong) }),
-				Effect.provideService(References.MaxOpsBeforeYield, OPERATIONS_BETWEEN_PAUSES),
-			),
+		() => withinTime({ effect, milliseconds, tookTooLong }),
 		(_, exit) => Effect.sync(() => database.run(Exit.isSuccess(exit) ? 'COMMIT' : 'ROLLBACK')),
 	);
 
@@ -136,7 +145,7 @@ const openAgentActors = ({ database, agents, seeds }: { readonly database: Sessi
  */
 export const openSessionInDatabase = ({ database, app, agents, seeds, listeners = [], timeLimits }: SessionOpenedInDatabase) => {
 	const opened = Effect.gen(function* () {
-		const { service, sceneReport } = yield* SessionService.open({ database, app, actorCount: agents.length, seeds, listeners });
+		const { service, sceneReport } = yield* SyncSessionService.open({ database, app, actorCount: agents.length, seeds, listeners });
 		const agentActorServices = yield* openAgentActors({ database, agents, seeds });
 		const session: SessionInDatabase = { database, service, agentActorServices, timeLimits };
 		return { session, sceneReport };
@@ -149,7 +158,7 @@ export const openSessionInDatabase = ({ database, app, agents, seeds, listeners 
 };
 
 /** The agent actor of each actor of the session `service` holds that `database` keeps one for, resumed. */
-const resumeAgentActors = ({ database, service }: { readonly database: SessionDatabase; readonly service: SessionService }) =>
+const resumeAgentActors = ({ database, service }: { readonly database: SessionDatabase; readonly service: SyncSessionService }) =>
 	Effect.gen(function* () {
 		const agentActorServices = new Map<number, AgentActorService>();
 		// Each actor of the session has a seed, a person too.
@@ -164,7 +173,7 @@ const resumeAgentActors = ({ database, service }: { readonly database: SessionDa
 /** The session kept in `database`, its service and the service of each agent actor it keeps, resumed from it, holding `timeLimits`, if any. */
 export const resumeSessionInDatabase = ({ database, timeLimits }: { readonly database: SessionDatabase; readonly timeLimits?: TimeLimits | undefined }) =>
 	Effect.gen(function* () {
-		const service = yield* SessionService.resume(database);
+		const service = yield* SyncSessionService.resume(database);
 		const session: SessionInDatabase = { database, service, agentActorServices: yield* resumeAgentActors({ database, service }), timeLimits };
 		return session;
 	});

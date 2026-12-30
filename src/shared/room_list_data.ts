@@ -12,8 +12,14 @@ export type ListedRoom = { readonly roomId: string; readonly actors: ReadonlyArr
 /** One agent of the app, as the form offers it. */
 export type ListedAgent = { readonly id: string; readonly name: string };
 
-/** What the room list shows of the app, and the form opens a room of; or why its app cannot be read. */
-export type ListedApp = { readonly title: string; readonly minActors: number; readonly maxActors: number; readonly agents: ReadonlyArray<ListedAgent> } | { readonly message: string };
+/** How a session of the app goes: scene by scene, or tick by tick, for as many whole seconds as whoever opens a room chooses, from `min` to `max`, which may be the same. */
+export type ListedAppType = { readonly type: 'sync' } | { readonly type: 'async'; readonly sessionSeconds: { readonly min: number; readonly max: number } };
+
+/** What the room list shows of an app that can be read, and the form opens a room of. */
+export type ReadableApp = { readonly title: string; readonly minActors: number; readonly maxActors: number; readonly agents: ReadonlyArray<ListedAgent> } & ListedAppType;
+
+/** The app as the room list shows it; or why it cannot be read. */
+export type ListedApp = ReadableApp | { readonly message: string };
 
 export type RoomListData = {
 	/** The app's id, which a room's address starts with. */

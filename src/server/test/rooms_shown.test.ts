@@ -39,6 +39,11 @@ describe('firstShownOf', () => {
 		expect(firstShownOf({ standing: awaiting([]), actors: ACTORS })).toBe(1);
 		expect(firstShownOf({ standing: awaiting([]), actors: [ACTORS[0]] })).toBe(-1);
 	});
+
+	it('is the first person, or the audience, where nobody is waited for by a scene', () => {
+		expect(firstShownOf({ actors: ACTORS })).toBe(1);
+		expect(firstShownOf({ actors: [ACTORS[0]] })).toBe(-1);
+	});
 });
 
 describe('listedRoomOf', () => {

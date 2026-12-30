@@ -15,6 +15,12 @@ import type { ReactNode } from 'react';
 import { type RoomPageData, AUDIENCE, REVEALED } from '../../shared/room_page_data.ts';
 import { roomPagePathOf, shownActorsOf } from './shown_actor.ts';
 
+/** The name of the actor `actorIndex`, as the bar says it, with their number counted from 1: a person's name, which has the number already (`Actor 1`), or an agent's after it (`Actor 2: Scamp`). */
+const actorInWords = ({ data, actorIndex }: { readonly data: RoomPageData; readonly actorIndex: number }): string => {
+	const name = data.names[actorIndex] ?? '';
+	return data.personIndices.includes(actorIndex) ? name : `Actor ${actorIndex + 1}: ${name}`;
+};
+
 /** The name of whose views are shown, as the bar says it. */
 const shownNameOf = ({ data, shown }: { readonly data: RoomPageData; readonly shown: number }): string => {
 	switch (shown) {
@@ -23,14 +29,14 @@ const shownNameOf = ({ data, shown }: { readonly data: RoomPageData; readonly sh
 		case REVEALED:
 			return 'Everything revealed';
 		default:
-			return `Actor ${shown}: ${data.names[shown] ?? ''}`;
+			return actorInWords({ data, actorIndex: shown });
 	}
 };
 
 /** What the menu of whose views are shown is drawn from: the room, whose views are shown, and whether its session is over. */
 type ShownActorMenuDrawn = { readonly data: RoomPageData; readonly shown: number; readonly isSessionOver: boolean };
 
-/** The rows of the menu of whose views are shown: a link to the page of each person, of the audience, and of the revealed views once the session is over, if it has any, the one shown marked. */
+/** The rows of the menu of whose views are shown: a link to the page of each actor the page may show, of the audience, and of the revealed views once the session is over, if it has any, the one shown marked. */
 export const shownActorItemsOf = ({ data, shown, isSessionOver }: ShownActorMenuDrawn): Array<DropdownMenuOption> =>
 	shownActorsOf({ data, isSessionOver }).map((actorIndex) => ({
 		label: shownNameOf({ data, shown: actorIndex }),

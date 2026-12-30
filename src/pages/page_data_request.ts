@@ -1,13 +1,14 @@
 /**
- * The requests the devkit's pages ask the server for a page's data with.
+ * The requests the devkit's pages ask the server for a page's data with, the
+ * seconds a finished async session is played back from among it.
  *
  * The data is read as it is, since the server writes it to the same types
  * (`shared/`); why it was not given is read with a schema (`RefusalResponse`).
  */
 import { Data, Effect } from 'effect';
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http';
-import { roomAddressOf, roomsAddressOf } from '../shared/api_addresses.ts';
-import { RefusalResponse } from '../shared/api_shapes.ts';
+import { roomAddressOf, roomsAddressOf, roomSecondsAddressOf } from '../shared/api_addresses.ts';
+import { RefusalResponse, type RoomSecondsResponse } from '../shared/api_shapes.ts';
 import type { RoomListData } from '../shared/room_list_data.ts';
 import type { RoomPageData } from '../shared/room_page_data.ts';
 
@@ -44,3 +45,11 @@ export const requestRoomListData = (pageOrigin: string): Effect.Effect<RoomListD
 /** The room page's data of the room `roomId`, from the host of `pageOrigin`. */
 export const requestRoomPageData = ({ pageOrigin, roomId }: { readonly pageOrigin: string; readonly roomId: string }): Effect.Effect<RoomPageData, PageDataRefused, HttpClient.HttpClient> =>
 	requestPageData<RoomPageData>(roomAddressOf({ pageOrigin, roomId }));
+
+/** The seconds of the session of the async room `roomId`, which is over, from second `from`, as `actorIndex` was shown them: as many as the server gives at once, and none past the end. */
+export const requestRoomSeconds = (asked: {
+	readonly pageOrigin: string;
+	readonly roomId: string;
+	readonly actorIndex: number;
+	readonly from: number;
+}): Effect.Effect<RoomSecondsResponse['seconds'], PageDataRefused, HttpClient.HttpClient> => requestPageData<RoomSecondsResponse>(roomSecondsAddressOf(asked)).pipe(Effect.map(({ seconds }) => seconds));

@@ -17,6 +17,11 @@
       "types": "./dist/session_in_database.d.ts",
       "default": "./dist/session_in_database.js"
     },
+    "./async-session-in-database": {
+      "tomatonapp-sources": "./src/async_session_in_database.ts",
+      "types": "./dist/async_session_in_database.d.ts",
+      "default": "./dist/async_session_in_database.js"
+    },
     "./description": {
       "tomatonapp-sources": "./src/pages/room_page/description/description_tree.ts",
       "types": "./dist/pages/room_page/description/description_tree.d.ts",
