@@ -21,6 +21,7 @@ import { roomSocketAddressOf } from '../../shared/api_addresses.ts';
 import type { SyncRoomPageData } from '../../shared/room_page_data.ts';
 import { standingInWords } from '../../shared/standing.ts';
 import { sendActionByRequest } from './action_request.ts';
+import { ConfigButton } from './config_drawer.tsx';
 import { DescriptionButton, DescriptionDrawer, descriptionOf } from './description/description_drawer.tsx';
 import { SessionControls } from './session_controls.tsx';
 import { RoomBar } from './room_bar.tsx';
@@ -30,7 +31,7 @@ import { ROOM_PAGE_DATA_ID } from './shown_actor.ts';
 /** What the frame's app is said to have not done when it has not said it is ready in time. */
 export const FRAME_SILENT_SENTENCE = "The app's frontend has not started.";
 
-/** The room held by the session controller, connected by `connection`: the frame, a line when it has not started, the controls, and the description of the locale shown, whose words the session controller is handed. */
+/** The room held by the session controller, connected by `connection`: the frame, a line when it has not started, the controls, what was chosen for the session, and the description of the locale shown, whose words the session controller is handed. */
 const Room = ({ data, connection }: { readonly data: SyncRoomPageData; readonly connection: RoomConnection }): ReactNode => {
 	const [locale, chooseLocale] = useRoomPageLocale();
 	const words = useMemo(() => roomWordsOf({ app: data.app, locale }), [data.app, locale]);
@@ -49,6 +50,7 @@ const Room = ({ data, connection }: { readonly data: SyncRoomPageData; readonly 
 				locale={locale}
 				onLocale={chooseLocale}
 			>
+				<ConfigButton data={data} locale={locale} />
 				{hasDescription ? <DescriptionButton isOpen={isDescriptionOpen} onOpenChange={setDescriptionOpen} /> : null}
 			</SessionControls>
 			{hasDescription ? <DescriptionDrawer description={description} picturesAddress={data.picturesAddress} isOpen={isDescriptionOpen} onOpenChange={setDescriptionOpen} /> : null}

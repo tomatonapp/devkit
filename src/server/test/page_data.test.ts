@@ -1,7 +1,7 @@
 /** The data the devkit's pages ask for, worked out from the app as it is now: what it says of an app that has a mistake. */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { jsonBytesOf, ownNumber, pickUp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
+import { allAtOnce, jsonBytesOf, ownNumber, pickUp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
 import { writeLanes } from '../../test/async_apps.ts';
@@ -59,6 +59,20 @@ describe('the data of the pages', () => {
 		ownNumberApp.remove();
 		expect([body.isSessionOver, body.hasRevealedViews]).toEqual([true, true]);
 	});
+
+	it('gives the room list what may be chosen, and the room page what was', async () => {
+		const chosenApp = writeWholeApp({ name: 'page-data-config', files: wholeAppOf(allAtOnce()) });
+		const chosenRooms = roomsFolderOf({ artifactDirectory: chosenApp.artifactDirectory, appId: APP_ID });
+		const servedChosen = { ...served, appDirectory: chosenApp.appDirectory, rooms: chosenRooms };
+		const newRoom = { actors: [{ type: 'person' }, { type: 'agent', id: '0', config: { greatestNumber: 2 } }] as const, rootSeeds: undefined };
+		const { artifact } = await Effect.runPromise(openRoom({ rooms: chosenRooms, appDirectory: chosenApp.appDirectory, newRoom }));
+		const { body } = await read(roomPageDataResponseOf({ served: servedChosen, roomId: artifact.roomId }));
+		const { app } = (await read(roomListDataResponseOf(servedChosen))).body;
+		chosenApp.remove();
+		expect([body.config, body.agentActorConfigs]).toEqual([{ sceneCount: 3, startingScore: 'zero', isAnyNumberAdded: false }, [{ actorIndex: 1, agentNumber: 0, config: { greatestNumber: 2 } }]]);
+		expect([app.config.defaultConfig, app.agents[0].config.defaultConfig, app.configNames.directories.en.config.sceneCount]).toEqual([body.config, { greatestNumber: 5 }, { name: 'Scenes' }]);
+	});
+
 	it('says the type of the app and of the room, and of an async one its length and its countdown', async () => {
 		expect((await read(roomListDataResponseOf(served))).body.app.type).toBe('sync');
 		const lanesApp = writeLanes({ name: 'page-data-async' });

@@ -24,6 +24,7 @@ import {
 	SyncSessionService,
 	sessionFailureOfAgent,
 	AgentActorService,
+	type Config,
 	type ActorState,
 	type Seeds,
 	type SceneReport,
@@ -44,21 +45,27 @@ export interface SessionInDatabase {
 	readonly timeLimits?: TimeLimits | undefined;
 }
 
-/** What an actor's agent is, as the JSON of its two files. */
+/** What an actor's agent is, as the JSON of its files, and what was chosen for that actor. */
 export interface AgentOfActor {
 	/** Its `agent.json`. */
 	readonly agent: unknown;
+	/** Its `init.json`. */
+	readonly init: unknown;
 	/** Its `initial-context.json`. */
 	readonly initialContext: unknown;
+	/** The actor's config, `{}` for an agent with nothing to choose. Two actors of one agent may have different ones. */
+	readonly config: Config;
 }
 
 /** The start of a session was stopped once it had taken `milliseconds`, the time a scene may take, and nothing was kept. */
 export class StartTookTooLong extends Data.TaggedError('StartTookTooLong')<{ readonly milliseconds: number }> {}
 
-/** What a session is opened with. The app and its agents were validated, and the caller holds the number of actors to what the app's manifest takes. */
+/** What a session is opened with. The app, its agents and each config were validated, and the caller holds the number of actors to what the app's manifest takes. */
 export interface SessionOpenedInDatabase {
 	readonly database: SessionDatabase;
 	readonly app: SessionApp;
+	/** The config of the app, `{}` for one with nothing to choose. */
+	readonly config: Config;
 	/** The agent of each actor, in actor order: `undefined` for an actor without one. */
 	readonly agents: ReadonlyArray<AgentOfActor | undefined>;
 	readonly seeds: Seeds;
@@ -127,8 +134,7 @@ const openAgentActors = ({ database, agents, seeds }: { readonly database: Sessi
 		const agentActorServices = new Map<number, AgentActorService>();
 		for (const [actorIndex, agentOfActor] of agents.entries()) {
 			if (agentOfActor !== undefined) {
-				const { agent, initialContext } = agentOfActor;
-				agentActorServices.set(actorIndex, yield* AgentActorService.open({ database, actorIndex, agent, initialContext, seed: seeds.actorSeeds[actorIndex] ?? [] }));
+				agentActorServices.set(actorIndex, yield* AgentActorService.open({ database, actorIndex, actorCount: agents.length, ...agentOfActor, seed: seeds.actorSeeds[actorIndex] ?? [] }));
 			}
 		}
 		return agentActorServices;
@@ -140,12 +146,12 @@ const openAgentActors = ({ database, agents, seeds }: { readonly database: Sessi
  * that actor's seed, in one transaction, held to the time a scene may take when
  * `timeLimits` are given. Gives the session, holding `timeLimits`, and the
  * scene report of the start; keeps nothing when the session cannot be opened,
- * as when the rules fail at its start, or the start took too long
- * (`StartTookTooLong`).
+ * as when the rules fail at its start, an agent's `init.json` fails
+ * (`ActorFailed`), or the start took too long (`StartTookTooLong`).
  */
-export const openSessionInDatabase = ({ database, app, agents, seeds, listeners = [], timeLimits }: SessionOpenedInDatabase) => {
+export const openSessionInDatabase = ({ database, app, config, agents, seeds, listeners = [], timeLimits }: SessionOpenedInDatabase) => {
 	const opened = Effect.gen(function* () {
-		const { service, sceneReport } = yield* SyncSessionService.open({ database, app, actorCount: agents.length, seeds, listeners });
+		const { service, sceneReport } = yield* SyncSessionService.open({ database, app, config, actorCount: agents.length, seeds, listeners });
 		const agentActorServices = yield* openAgentActors({ database, agents, seeds });
 		const session: SessionInDatabase = { database, service, agentActorServices, timeLimits };
 		return { session, sceneReport };

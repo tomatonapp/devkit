@@ -3,9 +3,10 @@ import type { SessionFailure } from '@tomatonapp/session-service';
 import { Data } from 'effect';
 import type { Artifact, GivenActor } from '../artifacts/artifacts.ts';
 
-/** What `tomaton:start` was asked; `rootSeeds` is `undefined` for root seeds drawn at random, and `sessionSeconds` where no length was typed. */
+/** What `tomaton:start` was asked; `config`, the app's, is `undefined` for its defaults, `rootSeeds` is `undefined` for root seeds drawn at random, and `sessionSeconds` where no length was typed. */
 export interface StartAsked {
 	readonly appDirectory: string;
+	readonly config: unknown;
 	readonly actors: ReadonlyArray<GivenActor>;
 	readonly rootSeeds: ReadonlyArray<number> | undefined;
 	readonly artifactDirectory: string;

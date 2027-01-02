@@ -16,7 +16,7 @@ import { type RoomPageData, AUDIENCE, REVEALED } from '../../shared/room_page_da
 import { roomPagePathOf, shownActorsOf } from './shown_actor.ts';
 
 /** The name of the actor `actorIndex`, as the bar says it, with their number counted from 1: a person's name, which has the number already (`Actor 1`), or an agent's after it (`Actor 2: Scamp`). */
-const actorInWords = ({ data, actorIndex }: { readonly data: RoomPageData; readonly actorIndex: number }): string => {
+export const actorInWords = ({ data, actorIndex }: { readonly data: RoomPageData; readonly actorIndex: number }): string => {
 	const name = data.names[actorIndex] ?? '';
 	return data.personIndices.includes(actorIndex) ? name : `Actor ${actorIndex + 1}: ${name}`;
 };

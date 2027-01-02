@@ -6,13 +6,13 @@
  */
 import { inTransaction, type SessionDatabase, SyncSessionService, sessionStanding, sessionStart, agentActor, recordLine, submittedAction, AUDIENCE, REVEALED, seedsOf, toJsonLines } from '@tomatonapp/session-service';
 import { IN_MEMORY, openSessionDatabase } from '@tomatonapp/session-service/node';
-import { guess, ownNumber, pickUp, take, type TestApp } from '@tomatonapp/tomaton-app/test';
+import { allAtOnce, type Draft, guess, ownNumber, pickUp, take, type TestApp } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
 import { type SessionInDatabase, type SessionOpenedInDatabase, openSessionInDatabase, proceedSession, readSessionShownTo, resumeSessionInDatabase, secondsInWordsOf, type TimeLimits } from '../session_in_database.ts';
 import { agentPastTheLimit } from './changed_apps.ts';
 import { agentGoingRound, startGoingRound, takeGoingRound } from './going_round.ts';
-import { recordStraightThrough } from './straight_through.ts';
+import { agentOfActorOf, recordStraightThrough } from './straight_through.ts';
 
 /** An actor of a test's session: a person, or the number of an agent of the app; of Pick Up, 0 takes one card and 1 fails. */
 type TestActor = number | undefined;
@@ -25,8 +25,11 @@ const opened = async ({
 	...rest
 }: { readonly app?: TestApp; readonly actors: ReadonlyArray<TestActor>; readonly seed?: number } & Pick<SessionOpenedInDatabase, 'listeners'>) => {
 	const database = await Effect.runPromise(openSessionDatabase(IN_MEMORY));
-	const agents = actors.map((agentNumber) => (agentNumber === undefined ? undefined : app.agents[agentNumber]));
-	return Effect.runSync(openSessionInDatabase({ database, app, agents, seeds: seedsOf({ seed, actorCount: actors.length }), ...rest }));
+	const agents = actors.map((agentNumber) => {
+		const testAgent = agentNumber === undefined ? undefined : app.agents[agentNumber];
+		return testAgent === undefined ? undefined : agentOfActorOf({ testAgent });
+	});
+	return Effect.runSync(openSessionInDatabase({ database, app, config: app.defaultConfig, agents, seeds: seedsOf({ seed, actorCount: actors.length }), ...rest }));
 };
 
 /** The session `opened` opens. */
@@ -92,8 +95,42 @@ describe('openSessionInDatabase', () => {
 	it('keeps nothing when no tomaton can be made of the app, which whoever hands it was to validate', async () => {
 		const database = await Effect.runPromise(openSessionDatabase(IN_MEMORY));
 		const before = tablesOf(database);
-		const failure = Effect.runSync(Effect.flip(openSessionInDatabase({ database, app: { ...pickUp(), main: {} }, agents: [undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 2 }) })));
+		const failure = Effect.runSync(Effect.flip(openSessionInDatabase({ database, app: { ...pickUp(), main: {} }, config: {}, agents: [undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 2 }) })));
 		expect([failure._tag, tablesOf(database)]).toEqual(['InvalidTomaton', before]);
+	});
+
+	/** Opens All at Once, changed by `change`, over after one scene, whose scores start at each actor's index, among its agent at each of `greatestNumbers`. */
+	const openingAllAtOnce = async ({ greatestNumbers, change = () => undefined }: { readonly greatestNumbers: ReadonlyArray<number>; readonly change?: (agent: Draft) => void }) => {
+		const database = await Effect.runPromise(openSessionDatabase(IN_MEMORY));
+		const app = allAtOnce();
+		const [testAgent] = app.agents;
+		if (testAgent === undefined) {
+			throw new Error('All at Once has an agent');
+		}
+		change(testAgent);
+		const agents = greatestNumbers.map((greatestNumber) => agentOfActorOf({ testAgent, config: { greatestNumber } }));
+		const config = { sceneCount: 1, startingScore: 'own-index', isAnyNumberAdded: false };
+		return { database, opening: openSessionInDatabase({ database, app, config, agents, seeds: seedsOf({ seed: 1, actorCount: agents.length }) }) };
+	};
+
+	it("prepares the session with the app's config, and each agent actor with its own, so two actors of one agent differ", async () => {
+		const { opening } = await openingAllAtOnce({ greatestNumbers: [1, 1, 5] });
+		const { session } = Effect.runSync(opening);
+		const contexts = session.database.select({ context: agentActor.context }).from(agentActor).all();
+		expect(contexts.map(({ context }) => context)).toEqual([1, 1, 5].map((greatestNumber) => ({ number: 0, greatestNumber })));
+		const [performed] = await Effect.runPromise(proceedSession({ ...session, listeners: [AUDIENCE] }));
+		expect([performed?.isOver, Effect.runSync(session.service.readRecord()).at(-2)]).toEqual([true, { type: 'end', scenes: 1, result: [1, 2, expect.any(Number)] }]);
+	});
+
+	it("keeps nothing when an agent's init.json fails, and says whose", async () => {
+		const { database, opening } = await openingAllAtOnce({
+			greatestNumbers: [1, 5],
+			change: ({ init }) => {
+				init.states.start.assigns[0].value.expression = '[1, 2][config.greatestNumber]';
+			},
+		});
+		const before = tablesOf(database);
+		expect([Effect.runSync(Effect.flip(opening)), tablesOf(database)]).toEqual([expect.objectContaining({ _tag: 'ActorFailed', actorIndex: 1, path: 'init.states.start.assigns[0].value' }), before]);
 	});
 });
 
@@ -179,7 +216,7 @@ describe('the time limits', () => {
 		const before = tablesOf(database);
 		const started = performance.now();
 		const failure = await Effect.runPromise(
-			Effect.flip(openSessionInDatabase({ database, app: startGoingRound(), agents: [undefined, undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 3 }), timeLimits: TENTH })),
+			Effect.flip(openSessionInDatabase({ database, app: startGoingRound(), config: {}, agents: [undefined, undefined, undefined], seeds: seedsOf({ seed: 1, actorCount: 3 }), timeLimits: TENTH })),
 		);
 		expect([failure, performance.now() - started < 1_000, Effect.runSync(SyncSessionService.canResume(database)), tablesOf(database)]).toEqual([
 			expect.objectContaining({ _tag: 'StartTookTooLong', milliseconds: 100 }),

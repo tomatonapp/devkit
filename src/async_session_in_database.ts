@@ -15,6 +15,7 @@ import {
 	asyncAgentActor,
 	AsyncAgentActorService,
 	AsyncSessionService,
+	type Config,
 	dueAgentsOf,
 	inTransaction,
 	SECOND_MILLISECONDS,
@@ -45,10 +46,12 @@ export interface AsyncSessionInDatabase {
 	readonly timeLimits?: AsyncTimeLimits | undefined;
 }
 
-/** What an async session is opened with. The app and its agents were validated, and the caller holds the number of actors and the length to what the app's manifest takes. */
+/** What an async session is opened with. The app, its agents and each config were validated, and the caller holds the number of actors and the length to what the app's manifest takes. */
 export interface AsyncSessionOpenedInDatabase {
 	readonly database: SessionDatabase;
 	readonly app: SessionApp;
+	/** The config of the app, `{}` for one with nothing to choose. */
+	readonly config: Config;
 	/** The agent of each actor, in actor order: `undefined` for an actor without one. */
 	readonly agents: ReadonlyArray<AgentOfActor | undefined>;
 	readonly seeds: Seeds;
@@ -111,7 +114,7 @@ const openAgentActors = ({ database, agents, seeds }: Pick<AsyncSessionOpenedInD
 		const agentActorServices = new Map<number, AsyncAgentActorService>();
 		for (const [actorIndex, agentOfActor] of agents.entries()) {
 			if (agentOfActor !== undefined) {
-				agentActorServices.set(actorIndex, yield* AsyncAgentActorService.open({ database, actorIndex, ...agentOfActor, seed: seeds.actorSeeds[actorIndex] ?? [] }));
+				agentActorServices.set(actorIndex, yield* AsyncAgentActorService.open({ database, actorIndex, actorCount: agents.length, ...agentOfActor, seed: seeds.actorSeeds[actorIndex] ?? [] }));
 			}
 		}
 		return agentActorServices;
@@ -123,12 +126,13 @@ const openAgentActors = ({ database, agents, seeds }: Pick<AsyncSessionOpenedInD
  * of each that has an agent, with that actor's seed, held to the time a start
  * may take when `timeLimits` are given. Gives the session, holding
  * `timeLimits`, and the tick report of its start. A database in which it could
- * not be opened, as when the rules fail at the start or it took too long
- * (`StartTookTooLong`), is not to be used again.
+ * not be opened, as when the rules fail at the start, an agent's `init.json`
+ * fails (`ActorFailed`), or it took too long (`StartTookTooLong`), is not to be
+ * used again.
  */
-export const openAsyncSessionInDatabase = ({ database, app, agents, seeds, sessionMilliseconds, timeLimits }: AsyncSessionOpenedInDatabase) => {
+export const openAsyncSessionInDatabase = ({ database, app, config, agents, seeds, sessionMilliseconds, timeLimits }: AsyncSessionOpenedInDatabase) => {
 	const opened = Effect.gen(function* () {
-		const { service, tickReport } = yield* AsyncSessionService.open({ database, app, actorCount: agents.length, seeds, sessionMilliseconds });
+		const { service, tickReport } = yield* AsyncSessionService.open({ database, app, config, actorCount: agents.length, seeds, sessionMilliseconds });
 		const agentActorServices = yield* openAgentActors({ database, agents, seeds });
 		const agentPaces = yield* Ref.make(firstPacesOf({ agentActorServices, frozenActorIndices: [] }));
 		const session: AsyncSessionInDatabase = { database, service, actorCount: agents.length, agentActorServices, agentPaces, timeLimits };

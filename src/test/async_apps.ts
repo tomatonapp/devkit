@@ -11,7 +11,7 @@
  */
 import type { SessionApp } from '@tomatonapp/session-service';
 import type { Manifest } from '@tomatonapp/tomaton-app';
-import { bytesOf, type Draft, jsonBytesOf, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
+import { bytesOf, type Draft, jsonBytesOf, nothingToChoose, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { as } from './changed_apps.ts';
 import { ECHOING_FRONTEND, type WrittenApp, writeWholeApp } from './test_app.ts';
 
@@ -50,9 +50,9 @@ const main = {
 };
 
 const init = {
-	$defs: {},
+	$defs: { Config: objectOf({}) },
 	context: CONTEXT,
-	input: objectOf({ actors: listOf(INT), sessionMilliseconds: INT }),
+	input: objectOf({ actors: listOf(INT), sessionMilliseconds: INT, config: refTo('Config') }),
 	states: {
 		start: {
 			assigns: [
@@ -64,11 +64,13 @@ const init = {
 	},
 };
 
+const AGENT_CONTEXT = objectOf({ askedCount: INT, step: INT });
+
 /** An agent whose step is `step`, an expression over `ctx.askedCount`, how many times it was asked. */
 const agentStepping = (step: ReturnType<typeof as>) => ({
 	agent: {
 		$defs: { View, Action },
-		context: objectOf({ askedCount: INT, step: INT }),
+		context: AGENT_CONTEXT,
 		input: objectOf({ actors: listOf(INT), actorIndex: INT, view: refTo('View') }),
 		states: {
 			start: {
@@ -82,6 +84,7 @@ const agentStepping = (step: ReturnType<typeof as>) => ({
 		extractors: { action: { ...as('Action(ctx.step)', 'Action', 'ctx'), returns: refTo('Action') } },
 	},
 	initialContext: { askedCount: 0, step: 0 },
+	...nothingToChoose(AGENT_CONTEXT),
 });
 
 /** The agents of Lanes, by what each does. */
@@ -99,6 +102,8 @@ export const lanes = (change: (app: Draft) => void = () => undefined): TestApp =
 		main,
 		init,
 		initialContext: { places: [], drawn: 0 },
+		defaultConfig: {},
+		configNames: {},
 		agents: [
 			{ name: 'Steps', ...agentStepping(as('1')) },
 			{ name: 'Draws', ...agentStepping(as('random(0, 1)', 'random')) },
@@ -158,7 +163,7 @@ export const sessionAppOf = ({ main: rules, init: start, initialContext }: TestA
 
 /** The manifest of Lanes: 1 to 4 actors, and a session of 10 to 20 seconds. */
 export const lanesManifest = (app: TestApp): Extract<Manifest, { readonly type: 'async' }> => ({
-	schemaVersion: 2,
+	schemaVersion: 3,
 	type: 'async',
 	actors: { min: 1, max: 4 },
 	sessionSeconds: { min: 10, max: 20 },

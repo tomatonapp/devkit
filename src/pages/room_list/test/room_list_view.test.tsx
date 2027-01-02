@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { renderPageAt } from '../../test/test_pages.tsx';
 import type { RoomListData } from '../../../shared/room_list_data.ts';
 
-const APP = { title: 'Pick <Up>', minActors: 2, maxActors: 4, agents: [{ id: '0', name: 'Takes the most' }] } as const;
+const APP = { title: 'Pick <Up>', minActors: 2, maxActors: 4, agents: [{ id: '0', name: 'Takes the most', config: { fields: [], defaultConfig: {} } }], config: { fields: [], defaultConfig: {} }, configNames: { localeDirectories: { 'en-US': 'en' }, defaultLocaleDirectory: 'en', directories: {} } } as const;
 
 /** The room list of `data`, drawn. */
 const roomListOf = async (data: Partial<RoomListData>): Promise<string> =>
@@ -51,6 +51,17 @@ describe('RoomList', () => {
 		expect(html).toContain('A whole number from 10 to 20.');
 		expect(html).toMatch(/<input [^>]*id="countdown-seconds" [^>]*value="5"/u);
 		expect(await roomListOf({ app: { ...APP, type: 'sync' } })).not.toMatch(/session-seconds|countdown-seconds/u);
+	});
+
+	it('has the form of the config of the app, and one beside each agent, and none where there is nothing to choose', async () => {
+		const agent = { id: '0', name: 'Takes the most', config: { fields: [{ name: 'depth', kind: 'integer', minimum: 1, maximum: 3 }], defaultConfig: { depth: 2 } } } as const;
+		const config = { fields: [{ name: 'answering', kind: 'boolean' }], defaultConfig: { answering: true } } as const;
+		const directories = { en: { config: { answering: { name: 'A draw may be answered' } }, agentConfigs: [{ depth: { name: 'Looks ahead' } }] } };
+		const html = await roomListOf({ app: { ...APP, type: 'sync', agents: [agent], config, configNames: { ...APP.configNames, directories } } });
+		expect(html).toMatch(/<div id="app-config" class="config" role="group" aria-label="Config of the app">.*?A draw may be answered/u);
+		expect(html.match(/class="config"[^>]*aria-label="Config of actor \d"/gu)).toEqual(['class="config" role="group" aria-label="Config of actor 2"']);
+		expect(html).toMatch(/Looks ahead.*?<input [^>]*id="actor-1-config-depth" [^>]*value="2"/u);
+		expect(await roomListOf({})).not.toContain('class="config"');
 	});
 
 	it('says the app cannot be read, and offers no form then', async () => {

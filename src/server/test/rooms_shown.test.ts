@@ -2,9 +2,9 @@
 import type { SceneStanding } from '@tomatonapp/session-service';
 import { describe, expect, it } from 'vitest';
 import { PERSON_ICON, pngDataUrlOf } from '../person_icon.ts';
-import { firstShownOf, listedRoomOf, namesOfActors, personIndicesOf, roomActorsOf } from '../rooms_shown.ts';
+import { agentActorConfigsOf, firstShownOf, listedRoomOf, namesOfActors, personIndicesOf, roomActorsOf } from '../rooms_shown.ts';
 
-const ACTORS = [{ type: 'agent', id: '1' }, { type: 'person' }, { type: 'agent', id: 'unnamed' }] as const;
+const ACTORS = [{ type: 'agent', id: '1', config: { depth: 2 } }, { type: 'person' }, { type: 'agent', id: 'unnamed', config: {} }] as const;
 const AGENTS = [
 	{ id: '0', name: 'Takes one' },
 	{ id: '1', name: 'Careful' },
@@ -24,6 +24,15 @@ describe('roomActorsOf', () => {
 			{ type: 'agent', agentNumber: 1, icon: pngDataUrlOf(new Uint8Array([9])) },
 			{ type: 'person', name: 'Actor 2', icon: PERSON_ICON },
 			{ type: 'agent', agentNumber: -1, icon: PERSON_ICON },
+		]);
+	});
+});
+
+describe('agentActorConfigsOf', () => {
+	it('gives the config of each agent actor, with the number of its agent, and none of a person', () => {
+		expect(agentActorConfigsOf(ACTORS)).toEqual([
+			{ actorIndex: 0, agentNumber: 1, config: { depth: 2 } },
+			{ actorIndex: 2, agentNumber: -1, config: {} },
 		]);
 	});
 });
@@ -50,7 +59,7 @@ describe('listedRoomOf', () => {
 	const artifact = { appId: 'pick-up', roomId: '017f22e2-79b0-7cc3-98c4-dc0c0c07398f', directory: '/rooms/pick-up/017f22e2-79b0-7cc3-98c4-dc0c0c07398f' };
 
 	it('names who takes part, and which of them are people', () => {
-		expect(listedRoomOf({ listed: { artifact, start: { appDirectory: '/app', actors: ACTORS } }, agents: AGENTS })).toEqual({
+		expect(listedRoomOf({ listed: { artifact, start: { appDirectory: '/app', config: {}, actors: ACTORS } }, agents: AGENTS })).toEqual({
 			roomId: artifact.roomId,
 			actors: [
 				{ name: 'Careful', isPerson: false },

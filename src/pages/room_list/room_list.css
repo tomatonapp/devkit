@@ -1,4 +1,4 @@
-/* The room list (`room_list_view.tsx`): its width, who takes part in each room, and the places of the form that opens one. Layout only: the colours and the type are the theme's. Every rule is the room list's alone, since the room page's styles are on the same page. */
+/* The room list (`room_list_view.tsx`): its width, who takes part in each room, and the places and the configs of the form that opens one. Layout only: the colours and the type are the theme's. Every rule is the room list's alone, since the room page's styles are on the same page. */
 main.room-list {
 	max-width: 960px;
 	margin: 0 auto;
@@ -27,4 +27,15 @@ main.room-list {
 }
 .room-list .place-name {
 	min-width: 5em;
+}
+.room-list .config {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 24px;
+	align-items: flex-start;
+}
+/* An agent actor's config, on a line of its own under the choice of the agent, past the place's name. */
+.room-list .place .config {
+	flex-basis: 100%;
+	padding-left: calc(5em + 8px);
 }

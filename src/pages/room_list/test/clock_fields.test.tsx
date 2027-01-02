@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReadableApp } from '../../../shared/room_list_data.ts';
 import { ClockFields, clockSentOf, firstClockOf } from '../clock_fields.tsx';
 
-const APP = { title: 'Lanes', minActors: 1, maxActors: 4, agents: [] };
+const APP = { title: 'Lanes', minActors: 1, maxActors: 4, agents: [], config: { fields: [], defaultConfig: {} }, configNames: { localeDirectories: { 'en-US': 'en' }, defaultLocaleDirectory: 'en', directories: {} } };
 
 describe('firstClockOf', () => {
 	it("is an async app's longest session and a countdown of 5 seconds, and none for a sync app", () => {

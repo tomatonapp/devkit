@@ -11,11 +11,11 @@ import { type Artifact, type ArtifactStart, type AsyncArtifactStart, MAX_ROOT_SE
 import type { AsyncRooms } from './proxy/async_rooms.ts';
 import type { OpenSessions } from './proxy/open_sessions.ts';
 import { failingInWords, findRoom, listRooms, type RoomsFolder } from './proxy/proxy.ts';
-import type { ListedApp, ListedAppType, RoomListData } from '../shared/room_list_data.ts';
+import type { ListedApp, ListedAppType, ReadableApp, RoomListData } from '../shared/room_list_data.ts';
 import type { RoomPageData } from '../shared/room_page_data.ts';
 import { picturesAddressOf } from '../shared/sandbox_addresses.ts';
-import { firstShownOf, listedRoomOf, type NamedAgents, namesOfActors, personIndicesOf, roomActorsOf } from './rooms_shown.ts';
-import { agentsOf, readServedApp, roomAppOf, type ServedApp, titleOf } from './served_app.ts';
+import { agentActorConfigsOf, firstShownOf, listedRoomOf, type NamedAgents, namesOfActors, personIndicesOf, roomActorsOf } from './rooms_shown.ts';
+import { agentsOf, choosableConfigOfAgent, choosableConfigOfApp, configNamesOf, readServedApp, roomAppOf, type ServedApp, titleOf } from './served_app.ts';
 
 /** What the pages' data is worked out from: the app, the rooms, the sessions of the sync ones opened and the async ones held open, and the sandbox's origin, which the frame and the pictures are served from. */
 export type PagesServed = {
@@ -41,13 +41,21 @@ export const readAppNow = (appDirectory: string): Effect.Effect<ServedApp, AppUn
 /** How a session of the app goes, as the form is told it. */
 const listedTypeOf = (manifest: Manifest): ListedAppType => (manifest.type === 'async' ? { type: 'async', sessionSeconds: manifest.sessionSeconds } : { type: 'sync' });
 
+/** What the room list shows of `served`, the app read and checked. */
+const readableAppOf = (served: ServedApp): ReadableApp => ({
+	title: titleOf(served),
+	minActors: served.manifest.actors.min,
+	maxActors: served.manifest.actors.max,
+	agents: agentsOf(served).map((agent, agentNumber) => ({ ...agent, config: choosableConfigOfAgent({ served, agentNumber }) })),
+	config: choosableConfigOfApp(served),
+	configNames: configNamesOf(served),
+	...listedTypeOf(served.manifest),
+});
+
 /** What the room list shows of the app, and the app's agents, from the app as it is now; why it cannot be read, and no agents, when it cannot. */
 const listedAppOf = (appDirectory: string): Effect.Effect<{ readonly app: ListedApp; readonly agents: NamedAgents }> =>
 	readAppNow(appDirectory).pipe(
-		Effect.map((appNow) => ({
-			app: { title: titleOf(appNow), minActors: appNow.manifest.actors.min, maxActors: appNow.manifest.actors.max, agents: agentsOf(appNow), ...listedTypeOf(appNow.manifest) },
-			agents: agentsOf(appNow),
-		})),
+		Effect.map((appNow) => ({ app: readableAppOf(appNow), agents: agentsOf(appNow) })),
 		Effect.catchTag('AppUnreadable', ({ message }) => Effect.succeed({ app: { message }, agents: [] })),
 	);
 
@@ -98,7 +106,7 @@ const roomPageDataOf = ({ served, roomId, appNow }: { readonly served: PagesServ
 	Effect.gen(function* () {
 		const { artifact, start } = yield* failingInWords(findRoom({ rooms: served.rooms, roomId }));
 		const ofItsType = yield* readRoomForPage({ served, artifact, start });
-		const { actors } = start;
+		const { actors, config } = start;
 		return {
 			roomId: artifact.roomId,
 			appId: served.rooms.appId,
@@ -107,6 +115,8 @@ const roomPageDataOf = ({ served, roomId, appNow }: { readonly served: PagesServ
 			personIndices: personIndicesOf(actors),
 			actors: roomActorsOf({ actors, files: appNow.files }),
 			app: roomAppOf(appNow),
+			config,
+			agentActorConfigs: agentActorConfigsOf(actors),
 			frameAddress: `${served.sandboxOrigin}/`,
 			picturesAddress: picturesAddressOf(served.sandboxOrigin),
 			...ofItsType,

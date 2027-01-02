@@ -13,7 +13,7 @@ import { join, relative } from 'node:path';
 import { ActionRefused, InvalidTomaton, type Seeds, type TomatonAction, type SessionRecord, MigrationFailed, toJsonLines, UnfitStoredSession, AUDIENCE } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pickUp, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
+import { allAtOnce, pickUp, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import {
 	type Artifact,
 	DEFAULT_ARTIFACT_DIRECTORY,
@@ -34,10 +34,11 @@ import {
 	requireArtifactInApp,
 	requireAppId,
 	sendArtifactAction,
+	type StartedActor,
 	startArtifact,
 	Unreadable,
 } from '../artifacts.ts';
-import { ActorCountRefused, NoSuchAgent } from '../session_files.ts';
+import { ActorCountRefused, ConfigRefused, NoSuchAgent } from '../session_files.ts';
 import { everyoneActive } from '../../test/changed_apps.ts';
 import { startGoingRound } from '../../test/going_round.ts';
 import { rootSeedsFrom, rootSeedsOf, secretLineFrom } from '../../test/root_seeds.ts';
@@ -57,6 +58,8 @@ const FAILS_AGENT: GivenActor = { type: 'agent', id: '1' };
 /** A person as actor 0, and the agent as actor 1. */
 const ACTORS: ReadonlyArray<GivenActor> = [PERSON, TAKES_AGENT];
 const AGENTS_ONLY: ReadonlyArray<GivenActor> = [TAKES_AGENT, TAKES_AGENT, TAKES_AGENT];
+/** `ACTORS` as they are kept: Pick Up's agents have nothing to choose. */
+const ACTORS_KEPT: ReadonlyArray<StartedActor> = [PERSON, { type: 'agent', id: '0', config: {} }];
 
 /** The person's first take, which leaves the agent three cards to take one of, and their last, which takes the two the agent leaves and ends the session. */
 const FIRST_TAKE: TomatonAction = take(3);
@@ -72,6 +75,8 @@ let appDirectory: string;
 let goingRoundDirectory: string;
 /** The folder of Pick Up with everyone active at once, so that one action makes no scene ready. */
 let everyoneActiveDirectory: string;
+/** The folder of All at Once, which has configs to choose. */
+let allAtOnceDirectory: string;
 
 /** Writes the folder of `app` under the app id `appId`, with no more than a session is run from: its manifest and its `schema/`; gives the folder. */
 const writeRules = ({ appId, app }: { readonly appId: string; readonly app: TestApp }): string => {
@@ -84,6 +89,7 @@ beforeAll(() => {
 	folder = mkdtempSync(join(tmpdir(), 'tomaton-artifacts-'));
 	appDirectory = writeRules({ appId: APP_ID, app: pickUp() });
 	goingRoundDirectory = writeRules({ appId: GOING_ROUND_ID, app: startGoingRound() });
+	allAtOnceDirectory = writeRules({ appId: 'all-at-once', app: allAtOnce() });
 	everyoneActiveDirectory = writeRules({ appId: 'everyone-active', app: everyoneActive() });
 });
 afterAll(() => {
@@ -147,7 +153,7 @@ describe('startArtifact', () => {
 	it('keeps two files: artifact.json, the folder of the app as an absolute path and each actor as given, and room.sqlite, the session', async () => {
 		const { artifact } = await later(startArtifact({ appDirectory: relative(process.cwd(), appDirectory), actors: ACTORS, rootSeeds: rootSeedsFrom({ seed: 7, actorCount: 2 }), artifactDirectory: newArtifactDirectory() }));
 		expect(readdirSync(artifact.directory).sort()).toEqual(['artifact.json', 'room.sqlite']);
-		expect(JSON.parse(fileOf({ artifact, file: 'artifact.json' }))).toEqual({ appDirectory, actors: ACTORS });
+		expect(JSON.parse(fileOf({ artifact, file: 'artifact.json' }))).toEqual({ appDirectory, config: {}, actors: ACTORS_KEPT });
 	});
 
 	it('keeps the record so far, which is the record of the same session proceeded straight through', async () => {
@@ -230,7 +236,7 @@ describe('the seeds of a session', () => {
 		const { artifact } = await started({ seed: 4 });
 		await later(sendAfresh({ artifact, action: FIRST_TAKE }));
 		expect(lineTypesOf(artifact)).toEqual(['start', 'scene', 'scene']);
-		expect(Object.keys(JSON.parse(fileOf({ artifact, file: 'artifact.json' })))).toEqual(['appDirectory', 'actors']);
+		expect(Object.keys(JSON.parse(fileOf({ artifact, file: 'artifact.json' })))).toEqual(['appDirectory', 'config', 'actors']);
 	});
 
 	it('are each drawn on its own when no root seeds are given: four numbers each, made from no one number, and drawn again for every room', async () => {
@@ -290,6 +296,34 @@ describe('the seeds of a session', () => {
 	it('are added after the failure when the agents fail: a session that failed is over', async () => {
 		const { artifact } = await started({ seed: 2, actors: [TAKES_AGENT, FAILS_AGENT, TAKES_AGENT] });
 		expect(recordOf(artifact).at(-1)).toEqual(secretLineFrom({ seed: 2, actorCount: 3 }));
+	});
+});
+
+describe('the configs of a session', () => {
+	const NAMES_ANY: GivenActor = { type: 'agent', id: '0' };
+	const DEFAULT_CONFIG = { sceneCount: 3, startingScore: 'zero', isAnyNumberAdded: false };
+
+	it("are kept in artifact.json, each at its defaults where none is given, and the session is prepared with them", async () => {
+		const config = { ...DEFAULT_CONFIG, sceneCount: 1 };
+		const { artifact } = await later(
+			startArtifact({ appDirectory: allAtOnceDirectory, config, actors: [NAMES_ANY, { ...NAMES_ANY, config: { greatestNumber: 1 } }], artifactDirectory: newArtifactDirectory() }),
+		);
+		expect(JSON.parse(fileOf({ artifact, file: 'artifact.json' }))).toEqual({
+			appDirectory: allAtOnceDirectory,
+			config,
+			actors: [{ ...NAMES_ANY, config: { greatestNumber: 5 } }, { ...NAMES_ANY, config: { greatestNumber: 1 } }],
+		});
+		expect(recordOf(artifact).filter(({ type }) => type === 'scene')).toHaveLength(1);
+		const atDefaults = await later(startArtifact({ appDirectory: allAtOnceDirectory, actors: [PERSON, NAMES_ANY], artifactDirectory: newArtifactDirectory() }));
+		expect(Effect.runSync(readArtifactStart(atDefaults.artifact))?.config).toEqual(DEFAULT_CONFIG);
+	});
+
+	it('are refused where one does not fit, keeping nothing', async () => {
+		const artifactDirectory = newArtifactDirectory();
+		const refused = (given: { readonly config?: unknown; readonly actors: ReadonlyArray<GivenActor> }) => failureLater(startArtifact({ appDirectory: allAtOnceDirectory, artifactDirectory, ...given }));
+		expect(await refused({ config: { ...DEFAULT_CONFIG, sceneCount: 6 }, actors: [NAMES_ANY, NAMES_ANY] })).toMatchObject({ _tag: 'ConfigRefused', mistakes: [{ path: 'sceneCount' }] });
+		expect(await refused({ actors: [NAMES_ANY, { ...NAMES_ANY, config: {} }] })).toMatchObject({ _tag: 'ConfigRefused', actorIndex: 1, mistakes: [{ path: 'greatestNumber' }] });
+		expect(existsSync(artifactDirectory)).toBe(false);
 	});
 });
 
@@ -389,7 +423,7 @@ describe('openArtifactSession', () => {
 describe('readArtifactStart', () => {
 	it('reads who takes part and where the app was read from', async () => {
 		const { artifact } = await started();
-		expect(Effect.runSync(readArtifactStart(artifact))).toEqual({ appDirectory, actors: ACTORS });
+		expect(Effect.runSync(readArtifactStart(artifact))).toEqual({ appDirectory, config: {}, actors: ACTORS_KEPT });
 	});
 
 	it('is nothing for an artifact made before artifact.json was written', async () => {
@@ -400,14 +434,22 @@ describe('readArtifactStart', () => {
 
 	it('reads one that says its type is sync as one that says none', async () => {
 		const { artifact } = await started();
-		writeFileSync(join(artifact.directory, 'artifact.json'), JSON.stringify({ type: 'sync', appDirectory, actors: ACTORS }));
-		expect(Effect.runSync(readArtifactStart(artifact))).toEqual({ type: 'sync', appDirectory, actors: ACTORS });
+		writeFileSync(join(artifact.directory, 'artifact.json'), JSON.stringify({ type: 'sync', appDirectory, config: {}, actors: ACTORS_KEPT }));
+		expect(Effect.runSync(readArtifactStart(artifact))).toEqual({ type: 'sync', appDirectory, config: {}, actors: ACTORS_KEPT });
 	});
 
 	it('fails on an async room\'s that does not say how long its session lasts', async () => {
 		const { artifact } = await started();
-		writeFileSync(join(artifact.directory, 'artifact.json'), JSON.stringify({ type: 'async', appDirectory, actors: ACTORS }));
+		writeFileSync(join(artifact.directory, 'artifact.json'), JSON.stringify({ type: 'async', appDirectory, config: {}, actors: ACTORS_KEPT }));
 		expect(failureOf(readArtifactStart(artifact))._tag).toBe('InvalidStartFile');
+	});
+
+	it("fails on one that does not say an agent actor's config, or the app's", async () => {
+		const { artifact } = await started();
+		for (const kept of [{ appDirectory, config: {}, actors: ACTORS }, { appDirectory, actors: ACTORS_KEPT }]) {
+			writeFileSync(join(artifact.directory, 'artifact.json'), JSON.stringify(kept));
+			expect(failureOf(readArtifactStart(artifact))._tag).toBe('InvalidStartFile');
+		}
 	});
 
 	it('fails on an artifact.json that does not say who takes part', async () => {
@@ -498,7 +540,7 @@ describe('listArtifacts', () => {
 		writeFileSync(join(artifactDirectory, APP_ID, roomIds[2] ?? '', 'artifact.json'), '{');
 		const listed = Effect.runSync(listArtifacts({ artifactDirectory, appId: APP_ID }));
 		expect(listed.map(({ artifact, start }) => [artifact.roomId, start?.actors])).toEqual([
-			[roomIds[0], ACTORS],
+			[roomIds[0], ACTORS_KEPT],
 			[roomIds[1], undefined],
 			[roomIds[2], undefined],
 		]);
@@ -543,6 +585,12 @@ describe('messageOfFailure', () => {
 		expect(messageOfFailure(new ActorCountRefused({ actorCount: 5, fewest: 2, most: 4 }))).toBe('refused: this app takes 2 to 4 actors, not 5');
 		expect(messageOfFailure(new ActorCountRefused({ actorCount: 5, fewest: 2, most: 2 }))).toBe('refused: this app takes 2 actors, not 5');
 		expect(messageOfFailure(new NoSuchAgent({ id: '2', agentCount: 2 }))).toBe('refused: this app has no agent 2: its agents are numbered from 0 to 1');
+	});
+
+	it("says which config does not fit, and each field's mistake", () => {
+		const mistakes = [{ path: 'sceneCount', message: 'must be 1 to 5' }, { path: '', message: 'must be an object' }];
+		expect(messageOfFailure(new ConfigRefused({ mistakes }))).toBe('refused: the config of the app does not fit: sceneCount: must be 1 to 5; must be an object');
+		expect(messageOfFailure(new ConfigRefused({ actorIndex: 2, mistakes: mistakes.slice(0, 1) }))).toBe('refused: the config of actor 2 does not fit: sceneCount: must be 1 to 5');
 	});
 
 	it("says that the room's database could not be made, or holds what is not kept there", () => {

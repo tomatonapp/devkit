@@ -1,20 +1,17 @@
 /**
  * What the devkit's pages show of a room, worked out from who takes part in it
- * (`ArtifactStart`: each actor a person, or an agent by its id, which in an
+ * (`StartedActor`: each actor a person, or an agent by its id, which in an
  * app is its number) and from the app.
  */
 import type { AppFiles } from '@tomatonapp/tomaton-app';
 import type { RoomActor } from '@tomatonapp/session-controller';
 import type { SceneStanding } from '@tomatonapp/session-service';
-import { type ArtifactStart, type ListedArtifact, personNameOf } from '../artifacts/artifacts.ts';
+import { type ListedArtifact, personNameOf, type StartedActor } from '../artifacts/artifacts.ts';
 import { isAgentNumberWritten } from '../artifacts/session_files.ts';
 import type { ListedRoom } from '../shared/room_list_data.ts';
-import { AUDIENCE } from '../shared/room_page_data.ts';
+import { type AgentActorConfig, AUDIENCE } from '../shared/room_page_data.ts';
 import { PERSON_ICON } from './person_icon.ts';
 import { agentIconOf } from './served_app.ts';
-
-/** One actor as the session was started with them. */
-type StartedActor = ArtifactStart['actors'][number];
 
 /** The agents of the app as the pages name them: each one's id and name. */
 export type NamedAgents = ReadonlyArray<{ readonly id: string; readonly name: string }>;
@@ -38,6 +35,10 @@ export const roomActorsOf = ({ actors, files }: { readonly actors: ReadonlyArray
 		const agentNumber = agentNumberOf(actor.id);
 		return { type: 'agent', agentNumber, icon: agentIconOf({ files, agentNumber }) ?? PERSON_ICON };
 	});
+
+/** The config of each agent actor of a room, in actor order, with the number of its agent, which names its fields. */
+export const agentActorConfigsOf = (actors: ReadonlyArray<StartedActor>): ReadonlyArray<AgentActorConfig> =>
+	actors.flatMap((actor, actorIndex) => (actor.type === 'agent' ? [{ actorIndex, agentNumber: agentNumberOf(actor.id), config: actor.config }] : []));
 
 /** Whose views a room shows first: the first person the scene waits for, where there are scenes (`standing`), or the first person, or the audience. */
 export const firstShownOf = ({ standing, actors }: { readonly standing?: SceneStanding; readonly actors: ReadonlyArray<StartedActor> }): number =>

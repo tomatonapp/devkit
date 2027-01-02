@@ -13,7 +13,9 @@ const DATA: AsyncRoomPageData = {
 	names: ['Actor 1', 'Steps', 'Actor 3'],
 	personIndices: [0, 2],
 	actors: [],
-	app: { localeDirectories: { 'en-US': 'en' }, defaultLocaleDirectory: 'en', directories: { en: { displayStrings: { app: 'Lanes', agents: [] }, appStrings: {}, description: 'Walk along your lane.\n' } } },
+	app: { localeDirectories: { 'en-US': 'en' }, defaultLocaleDirectory: 'en', directories: { en: { displayStrings: { app: 'Lanes', agents: [], config: {}, agentConfigs: [] }, appStrings: {}, description: 'Walk along your lane.\n' } } },
+	config: {},
+	agentActorConfigs: [],
 	frameAddress: 'http://localhost:5182/',
 	picturesAddress: 'http://localhost:5182/metadata/images/',
 	firstShown: 0,
@@ -39,6 +41,12 @@ describe('AsyncRoomPage', () => {
 		expect(html).toMatch(/>Lanes<\/span><span [^>]*>Room r1<\/span>/u);
 		expect(html).toContain('Shown as Actor 3<');
 		expect(html).toMatch(/<span [^>]*id="socket"[^>]*>Not connected<\/span>/u);
+	});
+
+	it('offers what was chosen for the session, and nothing where nothing was to be chosen', async () => {
+		const path = '/lanes/room/r1?actor=2';
+		expect(await pageOf({ path, data: { ...DATA, agentActorConfigs: [{ actorIndex: 1, agentNumber: 0, config: { haste: true } }] } })).toMatch(/<dialog [^>]*aria-label="Config".*?Actor 2: Steps.*?haste.*?On/u);
+		expect(html).not.toContain('config-button');
 	});
 
 	it('shows the audience, and the first for an agent and for the revealed view, since the session is not known to be over yet', async () => {

@@ -94,6 +94,8 @@ Both take `--port <n>`, `--sandbox-port <n>` and `--artifacts <folder>`, and the
 
 The form of the first page opens a room, with a person or an agent for each actor.
 
+**What your app lets people choose is asked for there too**: a form for the `Config` of the app's `init.json`, and one under each actor that is an agent, for the `Config` of that agent's. Two actors of one agent may be given different configs. Each form begins at the defaults (`default-config.json`), and says each field and each choice as your display strings do, in the locale you last chose on a room's page. An app or an agent with nothing to choose has no form. A config that does not fit opens no room, and the form says which field is wrong. Once the room is open, **Config**, beside the choice of locale on its page, shows what was chosen.
+
 **An async app's session goes on by the clock**, a tick every 30 ms, whether or not anyone acts, so its form also asks for:
 
 - how long the session lasts, in seconds: between the two numbers of the app's manifest (`sessionSeconds`), and the longer unless you change it;
@@ -130,7 +132,7 @@ A narrow window with no toolbar needs none of this: its frame is told its full w
 
 | What | May take at most |
 |---|---|
-| The start of a session | 3 seconds |
+| The start of a session, each agent's `init.json` included | 3 seconds |
 | One scene | 3 seconds |
 | An agent choosing its action | 3 seconds |
 
@@ -154,7 +156,7 @@ The site tries a slow scene or a slow agent up to 3 times more before it ends th
 
 | What | May take at most | When it is passed |
 |---|---|---|
-| The start of a session | 3 seconds | no session is started |
+| The start of a session, each agent's `init.json` included | 3 seconds | no session is started |
 | One tick | 500 ms | the session ends in failure, with "the tick took more than 500 ms" |
 | An agent choosing its action | 1 second | the agent chooses nothing this time and is asked again, and the session goes on |
 
@@ -204,14 +206,20 @@ The command line proceeds a sync app's session one action at a time, kept as a r
 
 | Command | Does |
 |---|---|
-| `npm run tomaton:start -- <app folder> <actor>... [--seed <root seeds>]` | starts a session as a room and proceeds it; with an agent as every actor it proceeds the whole session |
+| `npm run tomaton:start -- <app folder> <actor>... [--config <config as JSON>] [--seed <root seeds>]` | starts a session as a room and proceeds it; with an agent as every actor it proceeds the whole session |
 | `npm run tomaton:continue -- <room id> <actor index> <action as JSON>` | submits a person's action for the scene the session is at, and proceeds the session once the scene is ready |
 | `npm run tomaton:view -- <room id> <actor index \| audience \| revealed>` | prints one actor's `LiveSession` as JSON; `revealed`, everything, once the session is over and if the app has revealed views |
 | `npm run tomaton:record -- <room id>` | prints the record so far as JSON Lines, with the `secret` line last once the session is over |
 
 - Each takes `--artifacts <dir>`.
 - `<app folder>` is an app's folder, whose name is the app's id. Only its `manifest.json` and its `schema/` are read, and checked each time, so an app can be run before it has words or a frontend. Each `<actor>` is `person`, or the number of an agent (`0` for `schema/agents/0/`), in actor order; a number may be given more than once. There are as many actors as the manifest says the app takes, or the session is refused.
-- `--seed` gives the root seeds every seed of the session is cut from: whole numbers from 0 to 2^32 - 1, separated by commas, four for each seed (the session's, the order's, then each actor's), so `4 × (2 + actors)` of them. The same agents and root seeds give the same session again. Without it the root seeds are drawn at random.
+- `--config` gives what is chosen for the session, as JSON, and an agent actor's own config is the word right after that agent's number, a JSON object. Each is given whole, and is the defaults when it is left out. One that does not fit is refused, with the field and why:
+
+  ```sh
+  npm run tomaton:start -- tomaton-apps/my-app person 0 '{"greatestNumber":2}' 0 --config '{"sceneCount":5}'
+  ```
+
+- `--seed` gives the root seeds every seed of the session is cut from: whole numbers from 0 to 2^32 - 1, separated by commas, four for each seed (the session's, the order's, then each actor's), so `4 × (2 + actors)` of them. The same agents, configs and root seeds give the same session again. Without it the root seeds are drawn at random.
 - The first line printed says `root seeds given` or `root seeds drawn at random`, never the seeds, which stay in the room's database while the session goes on.
 - A finished session is given again by the `secret` line of its record.
 - Exit codes: 0 when the session is where it was asked to be; 1 when a file is not valid, something was refused or the session failed; 2 when the command was not understood.
@@ -224,13 +232,13 @@ The command line proceeds a sync app's session one action at a time, kept as a r
 
 | Command | Does |
 |---|---|
-| `npm run tomaton:start -- <app folder> <agent>... [--session-seconds <n>] [--seed <root seeds>]` | runs a whole session among agents, as fast as it can be computed, with no countdown, kept as a room, and prints its result |
+| `npm run tomaton:start -- <app folder> <agent>... [--config <config as JSON>] [--session-seconds <n>] [--seed <root seeds>]` | runs a whole session among agents, as fast as it can be computed, with no countdown, kept as a room, and prints its result |
 | `npm run tomaton:view -- <room id> <actor index \| audience \| revealed>` | prints the session's time, its length, the view that actor was last shown and, once it is over, the result, as JSON; `revealed`, everything, once the session is over |
 | `npm run tomaton:record -- <room id>` | prints JSON Lines: the actor count and the session's length first, then each view of each viewer, then the result or why the session failed, and the seeds last, once it is over |
 
 - Every actor is an agent. `person` is refused, and so is `npm run tomaton:continue`: a person takes part on the devkit's pages.
 - `--session-seconds` is how long the session lasts, between the two numbers of the manifest, and the longer when it is left out. A sync app takes none.
-- The same agents, root seeds and length give the same session again. Agents that fail are frozen, as in a room, and printed.
+- The same agents, configs, root seeds and length give the same session again. Agents that fail are frozen, as in a room, and printed.
 - A viewer in the record is an actor's index, -1 for the audience or -2 for the revealed view, which is there once the session is over. A view is written only where it changed, and again at the start of each second.
 
 ## Where the rooms are kept
@@ -280,7 +288,7 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 
 `src/session_in_database.ts` holds a session and its agent actors together (`SessionInDatabase`: `{ database, service, agentActorServices, timeLimits }`).
 
-- `openSessionInDatabase` is given the app, as the JSON of its `main.json`, `init.json` and `initial-context.json`, and the agent of each actor, as the JSON of its two files, or none for a person. It validates nothing. It opens the session with each agent actor in one transaction; `resumeSessionInDatabase` resumes them. Each is given the time limits (`TimeLimits`: a scene's milliseconds, which the start is held to too, and an agent's question's), or none.
+- `openSessionInDatabase` is given the app, as the JSON of its `main.json`, `init.json` and `initial-context.json`, the app's config, and the agent of each actor, as the JSON of its `agent.json`, `init.json` and `initial-context.json`, with that actor's config, or none for a person. It validates nothing: the config is the caller's to validate, and there is no default. It opens the session with each agent actor in one transaction, which runs the app's `init.json` and then each agent's, and **keeps nothing when one of them fails**, an agent's included (`ActorFailed`); `resumeSessionInDatabase` resumes them. Each is given the time limits (`TimeLimits`: a scene's milliseconds, which the start is held to too, and an agent's question's), or none.
 - `proceedSession` proceeds the session as far as its agents take it: each agent actor yet to submit chooses its action and submits it, in actor order; a ready scene is performed; it stops when the scene waits for people alone or the session is over. An agent whose rules fail, or whose action does not fit the app's `Action`, a limit of it included, ends the session in failure at once, keeping nothing of what it computed. Each call is one transaction.
 - **Given time limits, each call that runs the tomaton or an agent is held to its time** (`inTransactionWithinTime`): it runs in a transaction that may pause, `BEGIN` to `COMMIT` on the session's database, pausing every 256 operations so that the time is heard, and once the time has passed it is stopped at a pause and rolled back, keeping nothing. One expression is never cut short. A start past its time keeps nothing (`StartTookTooLong`); a scene past its own ends the session in failure, of the tomaton ("the scene took more than 3 seconds"), and an agent's action past its own, of its actor ("the agent did not choose its action within 3 seconds"), each in a transaction of its own. The words say the time and name no state, and the room's page shows them in its bar.
 - **The limits are the site's**: 3 seconds each for a start, a scene and an agent's question, so an author meets them here first. The site tries a slow scene or question up to 3 times more before it ends the session; the devkit tries nothing again, so that an author sees at once what is too slow.
@@ -292,11 +300,11 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 
 `src/async_session_in_database.ts` holds an async session and its agent actors together (`AsyncSessionInDatabase`), with when each agent was last asked and which are frozen.
 
-- `openAsyncSessionInDatabase` is given the app, the agent of each actor or none, the seeds and how long the session lasts, all validated by the caller; `resumeAsyncSessionInDatabase` resumes them as they were last saved, given which agents were frozen, which the database does not say.
+- `openAsyncSessionInDatabase` is given the app, its config, the agent of each actor with that actor's config or none, the seeds and how long the session lasts, all validated by the caller; `resumeAsyncSessionInDatabase` resumes them as they were last saved, given which agents were frozen, which the database does not say.
 - **`performTickWithAgents` is the one way a tick is performed**, by the server's clock and the command line alike: each agent that is due chooses an action from the view its actor is shown now, in actor order, and submits it; then the tick is performed, and its report given with what each agent answered and how long each took. At the end of a second of the session, and at its end, the agent actors are saved, as the session is.
-- `proceedAsyncSession` performs tick after tick with no clock and gives how the session ended, the same for the same seeds. The apps' tests and the command line use it.
+- `proceedAsyncSession` performs tick after tick with no clock and gives how the session ended, the same for the same configs and seeds. The apps' tests and the command line use it.
 - `readAsyncSessionShownTo` is the session as one viewer is shown it now.
-- **An agent that fails never ends the session**: its failure is given once, to be printed and kept, and it is not asked again. A tick that fails ends the session in failure.
+- **An agent that fails once the session is open never ends it** (one whose `init.json` fails opens none, as in a sync session): its failure is given once, to be printed and kept, and it is not asked again. A tick that fails ends the session in failure.
 - **Given time limits** (`AsyncTimeLimits`), a start, a tick and an agent's question are each stopped once their time has passed, as a sync scene is, keeping nothing of what was computed. The server's are `ASYNC_TIME_LIMITS` (`src/server/proxy/async_rooms.ts`). Given none, each takes as long as it takes.
 
 ### Its options
@@ -317,7 +325,7 @@ More, each beside its code: [`src/pages/README.md`](src/pages/README.md) (the pa
 ### Tests
 
 - In a clone, `npm install` installs the other packages from their repositories and builds the devkit, and `npm run lint`, `npm run typecheck` and `npm test` are its three checks, which `.github/workflows/check.yml` runs on every push.
-- Its tests run the server on free ports, and its sessions, with the small apps of `@tomatonapp/tomaton-app/test`, Pick Up most of all, written into a folder where a test needs one (`src/test/test_app.ts`) and changed where it needs that (`src/test/changed_apps.ts`, `src/test/going_round.ts`), and with Lanes, a small async app of its own (`src/test/async_apps.ts`). An async room's clock is tested on Effect's test clock. Every source file has a test file in a `test` folder beside it.
+- Its tests run the server on free ports, and its sessions, with the small apps of `@tomatonapp/tomaton-app/test`, Pick Up most of all, and All at Once where there is something to choose, written into a folder where a test needs one (`src/test/test_app.ts`) and changed where it needs that (`src/test/changed_apps.ts`, `src/test/going_round.ts`), and with Lanes, a small async app of its own (`src/test/async_apps.ts`). An async room's clock is tested on Effect's test clock. Every source file has a test file in a `test` folder beside it.
 - `src/test/messages_agree.test.ts` checks that an app's generated frontend types and the session controller's messages say the same, of a sync app and of an async one, and that the session service's `LiveSession` fits the session controller's.
 - `src/test/start_devkit.test.ts` runs the whole devkit and opens rooms' sockets through Vite.
 - The artifacts' and the command line's tests compare what was kept with a session proceeded straight through by the session service alone, in memory (`src/test/straight_through.ts`).

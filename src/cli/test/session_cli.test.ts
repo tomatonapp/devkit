@@ -17,7 +17,7 @@ import { text } from 'node:stream/consumers';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { agentActor, type TomatonAction, type SessionRecord, type Seeds } from '@tomatonapp/session-service';
-import { type Draft, ownNumber, pickUp, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
+import { allAtOnce, type Draft, ownNumber, pickUp, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openArtifactSession } from '../../artifacts/artifacts.ts';
@@ -31,7 +31,7 @@ import type { SessionCommand } from '../session_cli.ts';
 vi.setConfig({ testTimeout: 20_000 });
 
 const USAGE = [
-	'usage: npm run tomaton:start -- <app folder> <actor>... [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]',
+	'usage: npm run tomaton:start -- <app folder> <actor>... [--config <config as JSON>] [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]',
 	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
 	'       npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]',
 	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
@@ -52,6 +52,8 @@ const PAST_THE_LIMIT = 'past-the-limit';
 const LONG_RECORD = 'long-record';
 /** The folder of an app whose rules have a mistake, in `main.json`. */
 const INVALID = 'invalid';
+/** The folder of All at Once, which has configs to choose. */
+const ALL_AT_ONCE = 'all-at-once';
 /** What a room id is written as, to find one in what the command prints. */
 const ROOM_ID = '[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 /** A room id no test opens. */
@@ -89,6 +91,7 @@ beforeAll(() => {
 	writeRules({ appId: OWN_NUMBER, app: ownNumber() });
 	writeRules({ appId: PAST_THE_LIMIT, app: agentPastTheLimit() });
 	writeRules({ appId: LONG_RECORD, app: longRecordApp() });
+	writeRules({ appId: ALL_AT_ONCE, app: allAtOnce() });
 	writeRules({ appId: INVALID, app: invalidApp() });
 });
 afterAll(() => {
@@ -192,7 +195,7 @@ describe('tomaton:start', () => {
 	it('keeps the session as an artifact: artifact.json, the folder of the app as an absolute path and each actor as typed, and room.sqlite, which holds the record of the same session proceeded straight through', async () => {
 		const room = started({ seed: 3 });
 		expect(readdirSync(join(folder, room.directory)).sort()).toEqual(['artifact.json', 'room.sqlite']);
-		expect(JSON.parse(fileIn({ room, file: 'artifact.json' }))).toEqual({ appDirectory: join(folder, APP_ID), actors: [{ type: 'person' }, { type: 'agent', id: TAKES }] });
+		expect(JSON.parse(fileIn({ room, file: 'artifact.json' }))).toEqual({ appDirectory: join(folder, APP_ID), config: {}, actors: [{ type: 'person' }, { type: 'agent', id: TAKES, config: {} }] });
 		expect(recordTextOf(room)).toBe(await proceededStraightThrough({ seed: 3, actions: [] }));
 	});
 
@@ -350,11 +353,34 @@ describe('tomaton:start', () => {
 		expect(lineTypesIn(roomOfHeadline({ out, artifactDirectory }))).toEqual(['start', 'scene', 'failed', 'secret']);
 	});
 
+	it("opens the session with the app's config and each agent actor's own, the defaults where none is typed, and keeps them", () => {
+		const artifactDirectory = newArtifactDirectory();
+		const config = { sceneCount: 1, startingScore: 'own-index', isAnyNumberAdded: true };
+		const { exitCode, out } = run('start', ALL_AT_ONCE, TAKES, TAKES, '{"greatestNumber":1}', '--config', JSON.stringify(config), '--artifacts', artifactDirectory);
+		expect([exitCode, out.trimEnd().split('\n').at(-1)]).toEqual([0, expect.stringMatching(/^session over after 1 scenes: result \d 2$/u)]);
+		expect(JSON.parse(fileIn({ room: roomOfHeadline({ out, artifactDirectory }), file: 'artifact.json' }))).toMatchObject({
+			config,
+			actors: [{ type: 'agent', id: TAKES, config: { greatestNumber: 5 } }, { type: 'agent', id: TAKES, config: { greatestNumber: 1 } }],
+		});
+	});
+
+	it.each<readonly [string, ReadonlyArray<string>, RegExp]>([
+		['the app', [TAKES, TAKES, '--config', '{"sceneCount":1}'], /^refused: the config of the app does not fit: startingScore: /u],
+		['an agent actor', [TAKES, TAKES, '{"greatestNumber":9}'], /^refused: the config of actor 1 does not fit: greatestNumber: /u],
+	])('writes nothing when the config of %s does not fit, says why, and exits with 1', (_label, typed, words) => {
+		const artifactDirectory = newArtifactDirectory();
+		const { exitCode, out, err } = run('start', ALL_AT_ONCE, ...typed, '--artifacts', artifactDirectory);
+		expect([exitCode, out, existsSync(join(folder, artifactDirectory))]).toEqual([1, '', false]);
+		expect(err).toMatch(words);
+	});
+
 	it.each<readonly [string, ReadonlyArray<string>, string]>([
 		['no actor is given', [APP_ID], "give the app's folder, then `person` or the number of an agent for each actor"],
 		['an actor is neither', [APP_ID, 'takes', TAKES], '"takes" is no actor: an actor is `person`, or the number of an agent, from 0'],
 		['an agent is written with a path', [APP_ID, '../0', TAKES], '"../0" is no actor: an actor is `person`, or the number of an agent, from 0'],
 		['an option is not known', [APP_ID, TAKES, '--fast'], 'there is no option --fast'],
+		['a config is typed beside a person', [APP_ID, 'person', '{}'], "{} is beside no agent: an agent actor's config is given once, right after the agent's number"],
+		['a config is typed twice', [APP_ID, TAKES, '{}', '{}'], "{} is beside no agent: an agent actor's config is given once, right after the agent's number"],
 		['`--seed` has no root seeds', [APP_ID, TAKES, '--seed'], ROOT_SEEDS_NEEDED],
 		['`--seed` has a root seed that is not a whole number', [APP_ID, TAKES, '--seed', '1,x,3'], ROOT_SEEDS_NEEDED],
 		['`--seed` has an empty root seed', [APP_ID, TAKES, '--seed', '1,,3'], ROOT_SEEDS_NEEDED],
@@ -363,6 +389,14 @@ describe('tomaton:start', () => {
 		['`--artifacts` has no directory', [APP_ID, TAKES, '--artifacts'], '--artifacts needs the name of a directory'],
 	])('says how to use it when %s, and exits with 2', (_label, typed, reason) => {
 		expect(run('start', ...typed)).toEqual({ exitCode: 2, out: '', err: `${reason}\n${USAGE}` });
+	});
+
+	it.each<readonly [string, ReadonlyArray<string>, string]>([
+		['the config of an agent actor', [APP_ID, TAKES, '{greatestNumber: 2}'], 'the config of actor 0 is not JSON: '],
+		['what follows `--config`', [APP_ID, TAKES, '--config'], 'the config of the app is not JSON: '],
+	])('says how to use it when %s is not JSON, and exits with 2', (_label, typed, reason) => {
+		const { exitCode, err } = run('start', ...typed);
+		expect([exitCode, err.startsWith(reason), err.endsWith(USAGE)]).toEqual([2, true, true]);
 	});
 });
 

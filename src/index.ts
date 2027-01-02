@@ -28,6 +28,7 @@
  *   artifacts/async_artifacts.ts           what is an async room's alone of that: its length, its countdown and its frozen agents
  *   shared/api_addresses.ts                every address under /api/, spelled once
  *   shared/api_shapes.ts                   what goes over them
+ *   shared/config.ts                       what may be chosen for a session, of the app and of each agent, and what its fields are called
  *   shared/countdown.ts                    how long an async room may be counted down to
  *   shared/standing.ts                     where a session stands, in words
  *   shared/room_list_data.ts               what the room list is given
@@ -52,11 +53,14 @@
  *   pages/page.css                         the look every page shares
  *   pages/page_data_request.ts             the requests the pages ask for a page's data with
  *   pages/page_loading.tsx                 what every route shares
+ *   pages/config_words.ts                  a field of a config and its value, in words
  *   pages/room_list/new_room_request.ts    the request the form opens a room with
  *   pages/room_list/clock_fields.tsx       the fields of the form an async app alone has: the length and the countdown
+ *   pages/room_list/config_fields.tsx      the form of a config, the app's or one agent actor's
  *   pages/room_list/room_list_view.tsx     the room list, and the form that opens a room
  *   pages/room_page/shown_actor.ts         whose views a room page shows
  *   pages/room_page/action_request.ts      the request a person's action is sent with
+ *   pages/room_page/config_drawer.tsx      what was chosen for the session, in a drawer
  *   pages/room_page/room_page_view.tsx     the room page: the devkit's bar, and the session controller
  *   pages/room_page/seconds_left.ts        how much of an async session is left, on the page's own clock
  *   pages/room_page/async_room_page_view.tsx   the room page of an async room: the same bar, the frame and the countdown over it

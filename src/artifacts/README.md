@@ -6,13 +6,13 @@ An **artifact** is what the devkit keeps of one room, from its pages or its comm
 
 ```
 <artifact directory>/<app id>/<room id>/
-  artifact.json    who takes part, and the app's folder, which it was read from
+  artifact.json    who takes part, what was chosen, and the app's folder, which it was read from
   room.sqlite      the session and its agent actors, in the session service's tables for a session of its type
 ```
 
 - The artifact directory is `artifacts/` of the folder the command runs in, which `npm run` makes the folder of its `package.json`, unless `--artifacts` names another.
 - A **room id** is a UUID version 7 (`room_id.ts`, `roomIdOf`), so room ids sort as text in the order the rooms were opened.
-- `artifact.json` holds each actor as given, in actor order: `{ type: 'person' }` or `{ type: 'agent', id }`, whose id is the agent's number in the app. It has no name, no seed and nothing of where the session stands.
+- `artifact.json` holds `config`, what was chosen for the session, and each actor, in actor order: `{ type: 'person' }` or `{ type: 'agent', id, config }`, whose id is the agent's number in the app and whose config is that actor's own. Each config is there whole, also where none was given and it is the defaults, and is `{}` where there is nothing to choose. The file has no name, no seed and nothing of where the session stands.
 - An async room's also says `type: 'async'`, `sessionSeconds`, `countdownSeconds` (0 for a room of the command line, which has none) and `frozenAgents`: the index of each actor whose agent failed, with the path in the agent's JSON and why. One that says no type is a sync room's.
 - **A sync room's `artifact.json` is written once.** An async room's is written again when an agent is frozen, and at no other time, since the database does not say which are.
 
@@ -23,7 +23,8 @@ What of an app a session is started with is read in `session_files.ts` (`readSes
 ## What holds here
 
 - **An app is validated each time a session of it is started**, since the session service validates nothing: its `manifest.json` and its `schema/`, and no other file, so an app without words or a frontend is run too. A mistake is told with the file and the path in it. The number of actors is held to the manifest's, and an agent is given by its number.
-- **Nothing is written before the app is taken**: one with a mistake, too few or too many actors, or an agent it does not have leaves no folder.
+- **A config is validated there too** (`validateConfig` of `@tomatonapp/tomaton-app`), the app's and each agent actor's, against the files the session is started from. Where none is given, it is that of `default-config.json`. One that does not fit is refused in words (`ConfigRefused`), with each field and why, and is no failure of a session.
+- **Nothing is written before the app is taken**: one with a mistake, too few or too many actors, an agent it does not have, or a config that does not fit leaves no folder. Nor does one whose start fails, in the app's `init.json` or an agent's.
 - **A room keeps the app it was started with**, in its database, and is resumed from that: a later change of the app's files does not reach it.
 - **Each call of a sync session is one transaction of the room's database**, so a process that stops leaves the session as it was before the call or after it. An action refused writes nothing.
 - **An async session is saved at the end of each of its seconds**, so a process that stops leaves it as it was at the last one, and a room opened again goes on from there. How long it lasts is held to the manifest's `sessionSeconds` when it is started.

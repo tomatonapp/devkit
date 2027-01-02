@@ -2,12 +2,12 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bytesOf, jsonBytesOf, MANIFEST, pickUp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
+import { allAtOnce, bytesOf, jsonBytesOf, MANIFEST, pickUp, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
 import { lanes, lanesManifest } from '../../test/async_apps.ts';
 import { writeApp } from '../../test/test_app.ts';
-import { ActorCountRefused, checkSessionSeconds, isAgentNumberWritten, NoSuchAgent, readAppManifest, readSessionFiles, SessionSecondsRefused } from '../session_files.ts';
+import { ActorCountRefused, type AskedAgent, checkSessionSeconds, ConfigRefused, isAgentNumberWritten, NoSuchAgent, readAppManifest, readSessionFiles, SessionSecondsRefused } from '../session_files.ts';
 
 const folder = mkdtempSync(join(tmpdir(), 'tomaton-session-files-'));
 afterAll(() => {
@@ -15,29 +15,32 @@ afterAll(() => {
 });
 
 let appDirectories = 0;
-/** Writes Pick Up's manifest and `schema/`, with `changes` made to its files, into a folder of its own, and gives the folder. */
-const written = (changes: Readonly<Record<string, Uint8Array | undefined>> = {}): string => {
+/** Writes the manifest and the `schema/` of `app`, Pick Up unless given another, with `changes` made to its files, into a folder of its own, and gives the folder. */
+const written = (changes: Readonly<Record<string, Uint8Array | undefined>> = {}, app: TestApp = pickUp()): string => {
 	const directory = join(folder, `app-${++appDirectories}`);
 	mkdirSync(directory);
-	const rules = [...wholeAppOf(pickUp())].filter(([file]) => file === 'manifest.json' || file.startsWith('schema/'));
+	const rules = [...wholeAppOf(app)].filter(([file]) => file === 'manifest.json' || file.startsWith('schema/'));
 	writeApp({ directory, files: new Map(Object.entries({ ...Object.fromEntries(rules), ...changes }).flatMap(([file, bytes]) => (bytes === undefined ? [] : [[file, bytes] as const]))) });
 	return directory;
 };
 
 /** What reading the app in `appDirectory` fails with. */
-const failureOf = ({ appDirectory, agentIds = [undefined, '0'] }: { readonly appDirectory: string; readonly agentIds?: ReadonlyArray<string | undefined> }) =>
-	Effect.runSync(Effect.flip(readSessionFiles({ appDirectory, agentIds })));
+const failureOf = ({ appDirectory, config, agents = [undefined, { id: '0' }] }: { readonly appDirectory: string; readonly config?: unknown; readonly agents?: ReadonlyArray<AskedAgent | undefined> }) =>
+	Effect.runSync(Effect.flip(readSessionFiles({ appDirectory, config, agents })));
 
 describe('readSessionFiles', () => {
 	it("gives the JSON of the app's rules, and of each actor's agent by its number, none for a person, from an app with no more than its manifest and its schema/", () => {
-		const { main, init, initialContext, agents } = JSON.parse(JSON.stringify(pickUp()));
-		const files = (agentNumber: number) => ({ agent: agents[agentNumber].agent, initialContext: agents[agentNumber].initialContext });
-		expect(Effect.runSync(readSessionFiles({ appDirectory: written(), agentIds: ['1', undefined, '0'] }))).toEqual({ app: { main, init, initialContext }, agents: [files(1), undefined, files(0)] });
+		const { main, init, initialContext, defaultConfig, agents } = JSON.parse(JSON.stringify(pickUp()));
+		const files = (agentNumber: number) => {
+			const { agent, init, initialContext, defaultConfig: config } = agents[agentNumber];
+			return { agent, init, initialContext, config };
+		};
+		expect(Effect.runSync(readSessionFiles({ appDirectory: written(), agents: [{ id: '1' }, undefined, { id: '0' }] }))).toEqual({ app: { main, init, initialContext }, config: defaultConfig, agents: [files(1), undefined, files(0)] });
 	});
 
 	it('reads nothing else of the app: neither a frontend that would be refused nor a file the format has no name for', () => {
 		const appDirectory = written({ 'frontend/script.js': new Uint8Array(), 'src/notes.txt': bytesOf('notes') });
-		expect(Effect.runSync(readSessionFiles({ appDirectory, agentIds: [undefined, undefined] })).agents).toEqual([undefined, undefined]);
+		expect(Effect.runSync(readSessionFiles({ appDirectory, agents: [undefined, undefined] })).agents).toEqual([undefined, undefined]);
 	});
 
 	it.each<readonly [string, Readonly<Record<string, Uint8Array | undefined>>, string]>([
@@ -57,12 +60,34 @@ describe('readSessionFiles', () => {
 	it('refuses fewer and more actors than the manifest says the app takes, and takes the fewest and the most', () => {
 		const appDirectory = written();
 		const persons = (actorCount: number) => Array.from({ length: actorCount }, () => undefined);
-		expect([1, 5].map((actorCount) => failureOf({ appDirectory, agentIds: persons(actorCount) }))).toEqual([1, 5].map((actorCount) => new ActorCountRefused({ actorCount, fewest: 2, most: 4 })));
-		expect([2, 4].map((actorCount) => Effect.runSync(readSessionFiles({ appDirectory, agentIds: persons(actorCount) })).agents.length)).toEqual([2, 4]);
+		expect([1, 5].map((actorCount) => failureOf({ appDirectory, agents: persons(actorCount) }))).toEqual([1, 5].map((actorCount) => new ActorCountRefused({ actorCount, fewest: 2, most: 4 })));
+		expect([2, 4].map((actorCount) => Effect.runSync(readSessionFiles({ appDirectory, agents: persons(actorCount) })).agents.length)).toEqual([2, 4]);
 	});
 
 	it.each(['2', '-1', '../0', 'takes'])('refuses the agent %s, which the app does not have', (id) => {
-		expect(failureOf({ appDirectory: written(), agentIds: [undefined, id] })).toEqual(new NoSuchAgent({ id, agentCount: 2 }));
+		expect(failureOf({ appDirectory: written(), agents: [undefined, { id }] })).toEqual(new NoSuchAgent({ id, agentCount: 2 }));
+	});
+
+	describe('of an app with something to choose', () => {
+		const appDirectory = written({}, allAtOnce());
+
+		it('gives the defaults of the app and of each agent where nothing was chosen', () => {
+			const { config, agents } = Effect.runSync(readSessionFiles({ appDirectory, agents: [undefined, { id: '0' }] }));
+			expect([config, agents.map((agent) => agent?.config)]).toEqual([{ sceneCount: 3, startingScore: 'zero', isAnyNumberAdded: false }, [undefined, { greatestNumber: 5 }]]);
+		});
+
+		it('gives what was chosen, and two actors of one agent each their own', () => {
+			const chosen = { sceneCount: 1, startingScore: 'own-index', isAnyNumberAdded: true };
+			const { config, agents } = Effect.runSync(readSessionFiles({ appDirectory, config: chosen, agents: [{ id: '0', config: { greatestNumber: 1 } }, { id: '0', config: { greatestNumber: 2 } }] }));
+			expect([config, agents.map((agent) => agent?.config)]).toEqual([chosen, [{ greatestNumber: 1 }, { greatestNumber: 2 }]]);
+		});
+
+		it("refuses a config that does not fit, saying whose it is and which field, and null, which is no way to leave one out", () => {
+			const config = { sceneCount: 9, startingScore: 'zero', isAnyNumberAdded: false };
+			expect(failureOf({ appDirectory, config })).toEqual(new ConfigRefused({ mistakes: [{ path: 'sceneCount', message: 'must be a whole number from 1 to 5' }] }));
+			expect(failureOf({ appDirectory, agents: [undefined, { id: '0', config: {} }] })).toMatchObject({ _tag: 'ConfigRefused', actorIndex: 1, mistakes: [{ path: 'greatestNumber' }] });
+			expect(failureOf({ appDirectory, config: null })).toMatchObject({ _tag: 'ConfigRefused', mistakes: [{ path: '' }] });
+		});
 	});
 });
 

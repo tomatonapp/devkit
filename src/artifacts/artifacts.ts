@@ -1,7 +1,7 @@
 /**
  * Artifacts: what the devkit keeps of one room on this computer. An artifact
  * is the directory `<app id>/<room id>` in the artifact directory, holding
- * `artifact.json`, who takes part and where the app was read from, and
+ * `artifact.json`, who takes part, what was chosen and where the app was read from, and
  * `room.sqlite`, the session and its agent actors, in the session service's
  * tables. What is an async room's alone is in `async_artifacts.ts`.
  *
@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import {
 	type ActionRefused,
+	type ActorFailed,
 	type TomatonAction,
 	type TomatonFailed,
 	type InvalidTomaton,
@@ -48,14 +49,14 @@ import {
 	type TimeLimits,
 } from '../session_in_database.ts';
 import { isRoomId, ROOM_ID_RANDOM_BYTES, roomIdOf } from './room_id.ts';
-import { type ActorCountRefused, type NoSuchAgent, readSessionFiles, type SessionSecondsRefused, type SyncSessionHasNoClock } from './session_files.ts';
+import { type ActorCountRefused, type ConfigRefused, type NoSuchAgent, readSessionFiles, type SessionFiles, type SessionSecondsRefused, type SyncSessionHasNoClock } from './session_files.ts';
 
 export { isRoomId } from './room_id.ts';
 
 /** The artifact directory when the caller names none: `artifacts/` of the folder the command runs in, which `npm run` makes the folder of the `package.json` it runs from, here the root of the repository, which git ignores there. */
 export const DEFAULT_ARTIFACT_DIRECTORY = join(process.cwd(), 'artifacts');
 
-/** The file of an artifact that says who takes part and where the app was read from. */
+/** The file of an artifact that says who takes part, what was chosen and where the app was read from. */
 export const START_FILE = 'artifact.json';
 /** The file of an artifact that holds its session. */
 export const ROOM_DATABASE_FILE = 'room.sqlite';
@@ -77,16 +78,24 @@ export class RoomOfSeveralApps extends Data.TaggedError('RoomOfSeveralApps')<{ r
 /** An app's folder gives no app id: its name is not a plain file name. */
 export class NoAppId extends Data.TaggedError('NoAppId')<{ readonly appDirectory: string }> {}
 
-/** One actor of a session as it was given to start it: a person, or an agent by its id, which is its number in the app (`schema/agents/<n>/`). */
-const GivenActor = Schema.Union([Schema.Struct({ type: Schema.Literal('person') }), Schema.Struct({ type: Schema.Literal('agent'), id: Schema.String })]);
-export type GivenActor = typeof GivenActor.Type;
+/** One actor of a session as it is given to start it: a person, or an agent by its id, which is its number in the app (`schema/agents/<n>/`), and the actor's config as JSON, its agent's defaults where it is left out. */
+export type GivenActor = { readonly type: 'person' } | { readonly type: 'agent'; readonly id: string; readonly config?: unknown };
+
+/** What was chosen for a session, or for one agent actor of it, as it was found to fit when the session was started. */
+const KeptConfig = Schema.Record(Schema.String, Schema.Union([Schema.Boolean, Schema.Int, Schema.String]));
+
+/** One actor of a session as an artifact keeps it: a person, or an agent by its id, with the config the actor was started with. */
+const StartedActor = Schema.Union([Schema.Struct({ type: Schema.Literal('person') }), Schema.Struct({ type: Schema.Literal('agent'), id: Schema.String, config: KeptConfig })]);
+export type StartedActor = typeof StartedActor.Type;
 
 /** What the artifact of a room of either type says about itself. */
 const startOfEveryType = {
 	/** The app's folder, which the tomaton and the agents were read from, as an absolute path. */
 	appDirectory: Schema.String,
-	/** Each actor as it was given, in actor order. */
-	actors: Schema.Array(GivenActor),
+	/** The config of the app, `{}` for one with nothing to choose. */
+	config: KeptConfig,
+	/** Each actor, in actor order. */
+	actors: Schema.Array(StartedActor),
 };
 
 /** An agent actor of an async room that is frozen, and what it failed with: where in its agent's JSON, and what. */
@@ -145,7 +154,7 @@ export const isPlainFileName = (word: string): boolean => word !== '' && word !=
 export const personNameOf = (actorIndex: number): string => `Actor ${actorIndex + 1}`;
 
 /** The name the command line gives each actor, in actor order: a person's, as `personNameOf` gives it, or `Agent <its actor number>`. */
-export const actorNamesOf = (actors: ReadonlyArray<GivenActor>): ReadonlyArray<string> =>
+export const actorNamesOf = (actors: ReadonlyArray<Pick<GivenActor, 'type'>>): ReadonlyArray<string> =>
 	actors.map((actor, actorIndex) => (actor.type === 'person' ? personNameOf(actorIndex) : `Agent ${actorIndex + 1}`));
 
 /** The artifact of a room of an app in the artifact directory. `appId` and `roomId` must have been checked to be a plain file name and a room id: they are joined to the path as they are. */
@@ -289,7 +298,9 @@ export const writeStartedArtifact = <Session, Failure>({
 export interface ArtifactToStart {
 	/** The app's folder, of which only `manifest.json` and `schema/` are read. */
 	readonly appDirectory: string;
-	/** Each actor in actor order; one agent may be several actors. */
+	/** The config of the app as JSON, its defaults where it is left out. */
+	readonly config?: unknown;
+	/** Each actor in actor order; one agent may be several actors, each with a config of its own. */
 	readonly actors: ReadonlyArray<GivenActor>;
 	/** What the session's seeds are cut from; drawn at random when none are given. */
 	readonly rootSeeds?: ReadonlyArray<number> | undefined;
@@ -300,13 +311,18 @@ export interface ArtifactToStart {
 	readonly roomId?: string | undefined;
 }
 
-/** Reads what a new artifact needs before anything of it is written: which artifact it is, what its session is opened with, and its seeds. Fails when the app's rules are not valid or it does not take these actors. */
-export const prepareArtifact = Effect.fn('prepareArtifact')(function* ({ appDirectory, actors, rootSeeds, artifactDirectory, appId: givenAppId, roomId: givenRoomId }: ArtifactToStart) {
+/** `actors` as an artifact keeps them, each agent actor with its config in `agents`, what the session is opened with. */
+const startedActorsOf = ({ actors, agents }: { readonly actors: ReadonlyArray<GivenActor>; readonly agents: SessionFiles['agents'] }): ReadonlyArray<StartedActor> =>
+	actors.map((actor, actorIndex) => (actor.type === 'person' ? { type: 'person' } : { type: 'agent', id: actor.id, config: agents[actorIndex]?.config ?? {} }));
+
+/** Reads what a new artifact needs before anything of it is written: which artifact it is, what it says of a room of either type, what its session is opened with, and its seeds. Fails when the app's rules are not valid, or it does not take these actors or a config. */
+export const prepareArtifact = Effect.fn('prepareArtifact')(function* ({ appDirectory, config, actors, rootSeeds, artifactDirectory, appId: givenAppId, roomId: givenRoomId }: ArtifactToStart) {
 	const appId = givenAppId === undefined ? yield* requireAppId(appDirectory) : yield* requirePlainAppId({ appId: givenAppId, appDirectory });
-	const sessionFiles = yield* readSessionFiles({ appDirectory, agentIds: actors.map((actor) => (actor.type === 'agent' ? actor.id : undefined)) });
+	const sessionFiles = yield* readSessionFiles({ appDirectory, config, agents: actors.map((actor) => (actor.type === 'agent' ? actor : undefined)) });
 	const seeds = yield* makeSeeds({ rootSeeds, actorCount: actors.length });
 	const roomId = givenRoomId === undefined ? yield* drawRoomId : yield* requireRoomId(givenRoomId);
-	return { artifact: artifactOf({ artifactDirectory, appId, roomId }), sessionFiles, seeds };
+	const start = { appDirectory: resolve(appDirectory), config: sessionFiles.config, actors: startedActorsOf({ actors, agents: sessionFiles.agents }) };
+	return { artifact: artifactOf({ artifactDirectory, appId, roomId }), start, sessionFiles, seeds };
 });
 
 /**
@@ -316,7 +332,7 @@ export const prepareArtifact = Effect.fn('prepareArtifact')(function* ({ appDire
  * artifact, its session, and each scene report: the start, then each scene
  * applied or the failure that ended the session, which is kept all the same.
  * Nothing is kept when the app's rules are not valid, it does not take so many
- * actors, or the session cannot be started, or not in time.
+ * actors or a config, or the session cannot be started, or not in time.
  */
 export const startArtifact = Effect.fn('startArtifact')(function* ({
 	timeLimits,
@@ -325,10 +341,10 @@ export const startArtifact = Effect.fn('startArtifact')(function* ({
 	/** How long a scene and an agent's question may take; none for as long as an advance takes. */
 	readonly timeLimits?: TimeLimits | undefined;
 }) {
-	const { artifact, sessionFiles, seeds } = yield* prepareArtifact(toStart);
+	const { artifact, start, sessionFiles, seeds } = yield* prepareArtifact(toStart);
 	const { session, sceneReport } = yield* writeStartedArtifact({
 		artifact,
-		start: { appDirectory: resolve(toStart.appDirectory), actors: toStart.actors },
+		start,
 		openSession: (database) => openSessionInDatabase({ database, ...sessionFiles, seeds, timeLimits }),
 	});
 	const sceneReports: ReadonlyArray<SceneReport> = [sceneReport, ...(yield* proceedSession(session))];
@@ -411,12 +427,14 @@ export type ArtifactFailure =
 	| SessionSecondsRefused
 	| SyncSessionHasNoClock
 	| NoSuchAgent
+	| ConfigRefused
 	| InvalidTomaton
 	| NotAPerson
 	| InvalidStartFile
 	| UnfitStoredSession
 	| MigrationFailed
 	| TomatonFailed
+	| ActorFailed
 	| StartTookTooLong
 	| ActionRefused
 	| ServiceRefused
@@ -431,6 +449,12 @@ const mistakeLinesOf = (mistakes: InvalidTomaton['mistakes']): string => mistake
 
 /** How many seconds a session of an async app may last, in words. */
 const secondsAllowedInWords = ({ shortest, longest }: Pick<SessionSecondsRefused, 'shortest' | 'longest'>): string => (shortest === longest ? `${longest}` : `a whole number from ${shortest} to ${longest}`);
+
+/** Why a config was refused, in words, on one line: whose it is, then each field that does not fit. */
+const configRefusedInWords = ({ actorIndex, mistakes }: Pick<ConfigRefused, 'actorIndex' | 'mistakes'>): string => {
+	const ofWhom = actorIndex === undefined ? 'the config of the app' : `the config of actor ${actorIndex}`;
+	return `refused: ${ofWhom} does not fit: ${mistakes.map(({ path, message }) => (path === '' ? message : `${path}: ${message}`)).join('; ')}`;
+};
 
 /** What went wrong with an artifact's session, in words, as the command line prints it and the devkit's proxy responds with it. */
 export const messageOfFailure = (failure: ArtifactFailure): string => {
@@ -459,6 +483,8 @@ export const messageOfFailure = (failure: ArtifactFailure): string => {
 			return 'refused: this app is a sync one, whose session goes scene by scene: it is given no length and no countdown';
 		case 'NoSuchAgent':
 			return `refused: this app has no agent ${failure.id}: its agents are numbered from 0 to ${failure.agentCount - 1}`;
+		case 'ConfigRefused':
+			return configRefusedInWords(failure);
 		case 'InvalidTomaton':
 			return `the room's ${ROOM_DATABASE_FILE} holds what no tomaton can be made of\n${mistakeLinesOf(failure.mistakes)}`;
 		case 'NotAPerson':
@@ -471,6 +497,8 @@ export const messageOfFailure = (failure: ArtifactFailure): string => {
 			return `the room's ${ROOM_DATABASE_FILE} could not be made: ${failure.message}`;
 		case 'TomatonFailed':
 			return `the tomaton failed at ${failure.path}: ${failure.message}`;
+		case 'ActorFailed':
+			return messageOfSessionFailure({ type: 'actor', actorIndex: failure.actorIndex, path: failure.path, message: failure.message });
 		case 'StartTookTooLong':
 			return `the start of the session took more than ${secondsInWordsOf(failure.milliseconds)}`;
 		case 'ActionRefused':

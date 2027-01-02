@@ -1,10 +1,11 @@
 /** The app the devkit serves, read and checked, and what the pages take of it. */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { allAtOnce, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
-import { frontendOf, agentIconOf, agentsOf, readServedApp, roomAppOf, titleOf } from '../served_app.ts';
-import { ECHOING_FRONTEND, writePickUp } from '../../test/test_app.ts';
+import { frontendOf, agentIconOf, agentsOf, choosableConfigOfAgent, choosableConfigOfApp, configNamesOf, readServedApp, roomAppOf, titleOf } from '../served_app.ts';
+import { ECHOING_FRONTEND, writePickUp, writeWholeApp } from '../../test/test_app.ts';
 
 const pickUpApp = writePickUp('served-app');
 afterAll(pickUpApp.remove);
@@ -37,6 +38,24 @@ describe('readServedApp', () => {
 
 	it("gives the frontend's script and styles", () => {
 		expect(frontendOf(files)).toEqual({ script: ECHOING_FRONTEND, styles: 'body { margin: 0; }\n' });
+	});
+
+	it('gives what may be chosen for the app and for an agent, with the defaults, and the names of each in every locale directory', () => {
+		const chosenApp = writeWholeApp({ name: 'served-app-config', files: wholeAppOf(allAtOnce()) });
+		const chosen = Effect.runSync(readServedApp(chosenApp.appDirectory));
+		chosenApp.remove();
+		expect(choosableConfigOfApp(chosen)).toEqual({
+			fields: [
+				{ name: 'sceneCount', kind: 'integer', minimum: 1, maximum: 5 },
+				{ name: 'startingScore', kind: 'string', values: ['zero', 'own-index'] },
+				{ name: 'isAnyNumberAdded', kind: 'boolean' },
+			],
+			defaultConfig: { sceneCount: 3, startingScore: 'zero', isAnyNumberAdded: false },
+		});
+		expect(choosableConfigOfAgent({ served: chosen, agentNumber: 0 })).toEqual({ fields: [{ name: 'greatestNumber', kind: 'integer', minimum: 1, maximum: 5 }], defaultConfig: { greatestNumber: 5 } });
+		expect(choosableConfigOfApp(served)).toEqual({ fields: [], defaultConfig: {} });
+		expect(configNamesOf(chosen)).toMatchObject({ defaultLocaleDirectory: 'en', directories: { en: { config: { sceneCount: { name: 'Scenes' } }, agentConfigs: [{ greatestNumber: { name: 'The greatest number' } }] } } });
+		expect(Object.keys(configNamesOf(served).directories)).toEqual(['en', 'ja']);
 	});
 
 	it('fails for an app that is not valid, naming the file', () => {

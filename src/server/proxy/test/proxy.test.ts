@@ -6,7 +6,6 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { take } from '@tomatonapp/tomaton-app/test';
 import { AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { type ArtifactFailure, MAX_ROOT_SEED } from '../../../artifacts/artifacts.ts';
-import type { NewActor } from '../../../shared/api_shapes.ts';
 import { rootSeedsFrom, secretLineFrom } from '../../../test/root_seeds.ts';
 import { writeLanes } from '../../../test/async_apps.ts';
 import { APP_ID, writePickUp } from '../../../test/test_app.ts';
@@ -51,6 +50,12 @@ describe('readNewRoom', () => {
 
 	it('takes no root seeds, for root seeds drawn at random', () => {
 		expect(readNow(readNewRoom({ body: { actors: [{ type: 'agent', id: '0' }] }, agentIds: AGENT_IDS }))).toEqual({ value: { actors: [{ type: 'agent', id: '0' }], rootSeeds: undefined } });
+	});
+
+	it('takes the config of the app and of an agent actor as they were sent, whatever they are: whether one fits is said when the room is opened', () => {
+		expect(readNow(readNewRoom({ body: { actors: [{ type: 'agent', id: '0', config: { depth: 2 } }], config: null }, agentIds: AGENT_IDS }))).toEqual({
+			value: { actors: [{ type: 'agent', id: '0', config: { depth: 2 } }], config: null, rootSeeds: undefined },
+		});
 	});
 
 	it('refuses no actors, an actor that is neither, an agent the app does not have, and root seeds that are not a list of 32-bit numbers', () => {
@@ -115,7 +120,7 @@ const outcomeNow = <Value, Failure extends ArtifactFailure>(effect: Effect.Effec
 /** The record of an opened room's session, so far. */
 const recordOf = (opened: Outcome<Effect.Success<ReturnType<typeof openRoom>>>) => Effect.runSync(opened.value?.session.service.readRecord() ?? Effect.succeed([]));
 
-const AGENTS_ONLY: ReadonlyArray<NewActor> = [{ type: 'agent', id: '0' }, { type: 'agent', id: '0' }, { type: 'agent', id: '0' }];
+const AGENTS_ONLY: NewRoom['actors'] = [{ type: 'agent', id: '0' }, { type: 'agent', id: '0' }, { type: 'agent', id: '0' }];
 
 describe('the rooms', async () => {
 	const opened = await openedRoom({ actors: [{ type: 'person' }, { type: 'agent', id: '0' }], rootSeeds: rootSeedsFrom({ seed: 3, actorCount: 2 }) });
@@ -130,7 +135,7 @@ describe('the rooms', async () => {
 
 	it('finds the room, lists it, and reads what an actor is shown', () => {
 		const room = outcomeNow(findRoom({ rooms, roomId }));
-		expect(room.value?.start.actors).toEqual([{ type: 'person' }, { type: 'agent', id: '0' }]);
+		expect(room.value?.start.actors).toEqual([{ type: 'person' }, { type: 'agent', id: '0', config: {} }]);
 		expect(outcomeNow(listRooms(rooms)).value?.map(({ artifact }) => artifact.roomId)).toEqual([roomId]);
 		const session = outcomeNow(sessions.sessionOf(room.value?.artifact ?? { appId: '', roomId: '', directory: '' })).value;
 		const view = outcomeNow(readRoomView({ session: session ?? missingSession(), actorIndex: 0 }));

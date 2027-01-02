@@ -37,7 +37,8 @@ const refusalOf = async (changes: Parameters<typeof starting>[0]) => messageOfFa
 describe('startAsyncArtifact', () => {
 	it('keeps the type, the length, the countdown and who takes part in artifact.json, and a session that has not begun', async () => {
 		const { artifact, start, session } = await started({ sessionSeconds: 12, countdownSeconds: 7 });
-		const expected = { type: 'async', appDirectory, actors: ACTORS, sessionSeconds: 12, countdownSeconds: 7, frozenAgents: [] };
+		const actors = [PERSON, { ...agentOf(STEPS), config: {} }, { ...agentOf(FAILS), config: {} }];
+		const expected = { type: 'async', appDirectory, config: {}, actors, sessionSeconds: 12, countdownSeconds: 7, frozenAgents: [] };
 		expect([start, JSON.parse(readFileSync(join(artifact.directory, 'artifact.json'), 'utf8')), Effect.runSync(readArtifactStart(artifact))]).toEqual([expected, expected, expected]);
 		expect(Effect.runSync(session.service.readStanding())).toEqual({ elapsedMilliseconds: 0, sessionMilliseconds: 12_000, isOver: false });
 	});

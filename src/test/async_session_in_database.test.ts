@@ -31,6 +31,7 @@ import {
 	STEPS,
 	tickGoingRound,
 } from './async_apps.ts';
+import { agentOfActorOf } from './straight_through.ts';
 
 /** Time limits long enough to be passed by nothing but what goes round. */
 const LIMITS: AsyncTimeLimits = { millisecondsForStart: 3_000, millisecondsForTick: 100, millisecondsForAgentQuestion: 100 };
@@ -49,7 +50,11 @@ const opening = async ({ app = lanes(), actors, seed = 1, sessionMilliseconds = 
 	return openAsyncSessionInDatabase({
 		database,
 		app: sessionAppOf(app),
-		agents: actors.map((agentNumber) => (agentNumber === undefined ? undefined : app.agents[agentNumber])),
+		config: app.defaultConfig,
+		agents: actors.map((agentNumber) => {
+			const testAgent = agentNumber === undefined ? undefined : app.agents[agentNumber];
+			return testAgent === undefined ? undefined : agentOfActorOf({ testAgent });
+		}),
 		seeds: seedsOf({ seed, actorCount: actors.length }),
 		sessionMilliseconds,
 		timeLimits,

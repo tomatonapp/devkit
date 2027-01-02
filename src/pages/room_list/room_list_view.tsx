@@ -22,24 +22,39 @@ import { Effect, type Layer } from 'effect';
 import type { HttpClient } from 'effect/http';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import type { NewActor } from '../../shared/api_shapes.ts';
+import type { ConfigNames } from '../../shared/config.ts';
 import type { ListedAgent, ListedRoom, ReadableApp, RoomListData } from '../../shared/room_list_data.ts';
+import { useRoomPageLocale, wordsShownOf } from '../room_page/room_locale.ts';
 import { ClockFields, clockSentOf, firstClockOf } from './clock_fields.tsx';
+import { ConfigFields, type ConfigTyped, configSentOf, firstConfigTypedOf } from './config_fields.tsx';
 import { rootSeedsTypedOf, sendNewRoomRequest } from './new_room_request.ts';
 
-/** Who takes one place of the form, as it is chosen: `person`, or `agent:` and the agent's id. */
-type Place = string;
+/** One place of the form: who takes it, as it is chosen, `person`, or `agent:` and the agent's id, and the config of an agent's. */
+type Place = { readonly choice: string; readonly configTyped: ConfigTyped };
 
 /** The value the choice of who takes a place has for a person. */
 const PERSON_CHOICE = 'person';
 /** The value the choice of who takes a place has for an agent: `agent:` and its id. */
 const AGENT_CHOICE_PREFIX = 'agent:';
 
-/** The places of the form as it opens: the first a person's, and the others the first agent's (or people's, for an app with none). */
-const firstPlacesOf = (app: ReadableApp): ReadonlyArray<Place> =>
-	Array.from({ length: app.maxActors }, (_, place) => (place === 0 || app.agents[0] === undefined ? PERSON_CHOICE : `${AGENT_CHOICE_PREFIX}${app.agents[0].id}`));
+/** The one of `agents` that `choice` names; undefined for a person. */
+const agentOfChoice = ({ agents, choice }: { readonly agents: ReadonlyArray<ListedAgent>; readonly choice: string }): ListedAgent | undefined => agents.find(({ id }) => choice === `${AGENT_CHOICE_PREFIX}${id}`);
 
-/** The actor one place of the form is: a person, or the agent chosen. */
-const actorOfPlace = (place: Place): NewActor => (place.startsWith(AGENT_CHOICE_PREFIX) ? { type: 'agent', id: place.slice(AGENT_CHOICE_PREFIX.length) } : { type: 'person' });
+/** A place once `choice` is chosen for it: an agent's config begins at the agent's defaults. */
+const placeOfChoice = ({ agents, choice }: { readonly agents: ReadonlyArray<ListedAgent>; readonly choice: string }): Place => ({
+	choice,
+	configTyped: firstConfigTypedOf(agentOfChoice({ agents, choice })?.config.defaultConfig ?? {}),
+});
+
+/** The places of the form as it opens: the first a person's, and the others the first agent's (or people's, for an app with none). */
+const firstPlacesOf = ({ agents, maxActors }: ReadableApp): ReadonlyArray<Place> =>
+	Array.from({ length: maxActors }, (_, place) => placeOfChoice({ agents, choice: place === 0 || agents[0] === undefined ? PERSON_CHOICE : `${AGENT_CHOICE_PREFIX}${agents[0].id}` }));
+
+/** The actor one place of the form is: a person, or the agent chosen, with its config. */
+const actorOfPlace = ({ agents, place: { choice, configTyped } }: { readonly agents: ReadonlyArray<ListedAgent>; readonly place: Place }): NewActor => {
+	const agent = agentOfChoice({ agents, choice });
+	return agent === undefined ? { type: 'person' } : { type: 'agent', id: agent.id, config: configSentOf({ fields: agent.config.fields, typed: configTyped }) };
+};
 
 /** Who takes part in a room, each by name, marked as a person or an agent. */
 const ActorsOfRoom = ({ actors }: { readonly actors: Extract<ListedRoom, { readonly actors: unknown }>['actors'] }): ReactNode => (
@@ -85,30 +100,45 @@ const ActorCountChoice = ({ app, count, onChange }: { readonly app: ReadableApp;
 	);
 };
 
-/** One place of the form, actor `placeIndex`: who takes it, a person or one of `agents`. */
+/** One place of the form, actor `placeIndex`: who takes it, a person or one of `agents`, and the form of an agent's config, named by `agentConfigNames`, each agent's in the order of their numbers. */
 const PlaceChoice = ({
 	agents,
+	agentConfigNames,
 	placeIndex,
 	place,
 	onChange,
 }: {
 	readonly agents: ReadonlyArray<ListedAgent>;
+	readonly agentConfigNames: ReadonlyArray<ConfigNames>;
 	readonly placeIndex: number;
 	readonly place: Place;
 	readonly onChange: (place: Place) => void;
-}): ReactNode => (
-	<div className="place">
-		<Text className="place-name" color="secondary">{`Actor ${placeIndex + 1}`}</Text>
-		<Selector
-			label={`Who is actor ${placeIndex + 1}`}
-			isLabelHidden
-			options={[{ value: PERSON_CHOICE, label: 'A person' }, ...agents.map(({ id, name }) => ({ value: `${AGENT_CHOICE_PREFIX}${id}`, label: `Agent: ${name}` }))]}
-			value={place}
-			onChange={onChange}
-			width={240}
-		/>
-	</div>
-);
+}): ReactNode => {
+	const agent = agentOfChoice({ agents, choice: place.choice });
+	return (
+		<div className="place">
+			<Text className="place-name" color="secondary">{`Actor ${placeIndex + 1}`}</Text>
+			<Selector
+				label={`Who is actor ${placeIndex + 1}`}
+				isLabelHidden
+				options={[{ value: PERSON_CHOICE, label: 'A person' }, ...agents.map(({ id, name }) => ({ value: `${AGENT_CHOICE_PREFIX}${id}`, label: `Agent: ${name}` }))]}
+				value={place.choice}
+				onChange={(choice) => onChange(placeOfChoice({ agents, choice }))}
+				width={240}
+			/>
+			{agent === undefined ? null : (
+				<ConfigFields
+					id={`actor-${placeIndex}-config`}
+					label={`Config of actor ${placeIndex + 1}`}
+					fields={agent.config.fields}
+					names={agentConfigNames[agents.indexOf(agent)] ?? {}}
+					typed={place.configTyped}
+					onChange={(configTyped) => onChange({ ...place, configTyped })}
+				/>
+			)}
+		</div>
+	);
+};
 
 /** The form that opens a room of `app`, whose app id is `appId`, through the proxy on the host of `pageOrigin`, and goes to it; says why when none was opened. */
 const NewRoomForm = ({
@@ -127,6 +157,9 @@ const NewRoomForm = ({
 	const navigate = useNavigate();
 	const [count, setCount] = useState(app.minActors);
 	const [places, setPlaces] = useState(() => firstPlacesOf(app));
+	const [configTyped, setConfigTyped] = useState(() => firstConfigTypedOf(app.config.defaultConfig));
+	const [locale] = useRoomPageLocale();
+	const configNames = wordsShownOf({ app: app.configNames, locale });
 	const [clock, setClock] = useState(() => firstClockOf(app));
 	const [rootSeeds, setRootSeeds] = useState('');
 	const [refusal, setRefusal] = useState('');
@@ -137,8 +170,13 @@ const NewRoomForm = ({
 		submitted.preventDefault();
 		setRefusal('');
 		setOpening(true);
-		const actors = places.slice(0, count).map(actorOfPlace);
-		void Effect.runPromise(sendNewRoomRequest({ pageOrigin, actors, rootSeeds: rootSeedsTypedOf(rootSeeds), clock: clock === undefined ? undefined : clockSentOf(clock) }).pipe(Effect.provide(httpClientLayer))).then((outcome) => {
+		const asked = {
+			actors: places.slice(0, count).map((place) => actorOfPlace({ agents: app.agents, place })),
+			config: configSentOf({ fields: app.config.fields, typed: configTyped }),
+			rootSeeds: rootSeedsTypedOf(rootSeeds),
+			clock: clock === undefined ? undefined : clockSentOf(clock),
+		};
+		void Effect.runPromise(sendNewRoomRequest({ pageOrigin, ...asked }).pipe(Effect.provide(httpClientLayer))).then((outcome) => {
 			setOpening(false);
 			if ('roomId' in outcome) {
 				void navigate({ to: '/$appId/room/$roomId', params: { appId, roomId: outcome.roomId } });
@@ -155,9 +193,17 @@ const NewRoomForm = ({
 					<ActorCountChoice app={app} count={count} onChange={setCount} />
 					<div className="places">
 						{places.slice(0, count).map((place, placeIndex) => (
-							<PlaceChoice key={placeIndex} agents={app.agents} placeIndex={placeIndex} place={place} onChange={(changed) => changePlace({ placeIndex, place: changed })} />
+							<PlaceChoice
+								key={placeIndex}
+								agents={app.agents}
+								agentConfigNames={configNames?.agentConfigs ?? []}
+								placeIndex={placeIndex}
+								place={place}
+								onChange={(changed) => changePlace({ placeIndex, place: changed })}
+							/>
 						))}
 					</div>
+					<ConfigFields id="app-config" label="Config of the app" fields={app.config.fields} names={configNames?.config ?? {}} typed={configTyped} onChange={setConfigTyped} />
 					{app.type === 'async' && clock !== undefined ? <ClockFields sessionSeconds={app.sessionSeconds} clock={clock} onChange={setClock} /> : null}
 					<TextInput
 						id="root-seeds"

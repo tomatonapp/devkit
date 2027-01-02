@@ -9,7 +9,7 @@
  */
 import type { RoomWords } from '@tomatonapp/session-controller';
 import { useCallback, useState } from 'react';
-import type { RoomPageApp, RoomPageLocaleDirectory } from '../../shared/room_page_data.ts';
+import type { AppWords, RoomPageApp, RoomPageLocaleDirectory } from '../../shared/room_page_data.ts';
 
 /** The locales the room page offers, in the order they are offered: the site's. */
 export const ROOM_PAGE_LOCALES = ['ja-JP', 'en-US', 'en-GB', 'fr-FR', 'de-DE', 'id-ID'] as const;
@@ -65,7 +65,7 @@ export const writeLocale = ({ storage, locale }: { readonly storage: LocaleStora
 };
 
 /** The directory of `app` whose words a person of `locale` is shown: the locale's own, or the default locale directory when the app does not have it. */
-export const localeDirectoryOf = ({ app, locale }: { readonly app: RoomPageApp; readonly locale: string }): string =>
+export const localeDirectoryOf = ({ app, locale }: { readonly app: AppWords<unknown>; readonly locale: string }): string =>
 	(Object.hasOwn(app.localeDirectories, locale) ? app.localeDirectories[locale] : undefined) ?? app.defaultLocaleDirectory;
 
 /** Which of the app's locales a person of `locale` is shown: the locale itself, or the first of the default locale directory's when the app does not have it. */
@@ -77,11 +77,15 @@ const shownLocaleOf = ({ app, locale }: { readonly app: RoomPageApp; readonly lo
 };
 
 /** What an app whose directories do not hold its default says: nothing. */
-const NO_WORDS: RoomPageLocaleDirectory = { displayStrings: { app: '', agents: [] }, appStrings: {}, description: '' };
+const NO_WORDS: RoomPageLocaleDirectory = { displayStrings: { app: '', agents: [], config: {}, agentConfigs: [] }, appStrings: {}, description: '' };
+
+/** The words of `app` in the directory a person of `locale` is shown; undefined for an app whose directories do not hold its default. */
+export const wordsShownOf = <DirectoryWords>({ app, locale }: { readonly app: AppWords<DirectoryWords>; readonly locale: string }): DirectoryWords | undefined =>
+	app.directories[localeDirectoryOf({ app, locale })] ?? app.directories[app.defaultLocaleDirectory];
 
 /** What `app` says in the directory a person of `locale` is shown, its description included. */
 export const directoryWordsOf = ({ app, locale }: { readonly app: RoomPageApp; readonly locale: string }): RoomPageLocaleDirectory =>
-	app.directories[localeDirectoryOf({ app, locale })] ?? app.directories[app.defaultLocaleDirectory] ?? NO_WORDS;
+	wordsShownOf({ app, locale }) ?? NO_WORDS;
 
 /** The words the session controller is handed for a person of `locale`: its directory's display strings and app strings, and which of the app's locales they are. */
 export const roomWordsOf = ({ app, locale }: { readonly app: RoomPageApp; readonly locale: string }): RoomWords => {

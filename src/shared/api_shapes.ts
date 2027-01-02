@@ -10,12 +10,16 @@
 import type { RecordedSecond, TomatonAction } from '@tomatonapp/session-controller';
 import { Schema } from 'effect';
 
-/** An actor of a new room as a page asks for it: a person, or one of the app's agents by its id (its number). */
-export type NewActor = { readonly type: 'person' } | { readonly type: 'agent'; readonly id: string };
+/** A config as a page sends it: each field as it was chosen, a whole number as it was typed where it was not written as one, so that the proxy refuses it in its own words. */
+export type SentConfig = Readonly<Record<string, boolean | number | string>>;
 
-/** What a page sends to open a room (POST /api/rooms): an actor for each place, and the root seeds as they were typed, each a number where it was written as one, so that the proxy refuses the rest in its own words; none for root seeds drawn at random. Of an async app, also how long the session lasts and how long it is counted down to, in seconds, each likewise as it was typed. */
+/** An actor of a new room as a page asks for it: a person, or one of the app's agents by its id (its number), with the actor's config. */
+export type NewActor = { readonly type: 'person' } | { readonly type: 'agent'; readonly id: string; readonly config: SentConfig };
+
+/** What a page sends to open a room (POST /api/rooms): an actor for each place, the config of the app, and the root seeds as they were typed, each a number where it was written as one, so that the proxy refuses the rest in its own words; none for root seeds drawn at random. Of an async app, also how long the session lasts and how long it is counted down to, in seconds, each likewise as it was typed. */
 export type NewRoomRequest = {
 	readonly actors: ReadonlyArray<NewActor>;
+	readonly config: SentConfig;
 	readonly rootSeeds?: ReadonlyArray<number | string>;
 	readonly sessionSeconds?: number | string;
 	readonly countdownSeconds?: number | string;

@@ -5,10 +5,13 @@
  * session. Each command is a program of its own, which runs it
  * (`runSessionCommand`):
  *
- *   npm run tomaton:start -- <app folder> <actor>... [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
+ *   npm run tomaton:start -- <app folder> <actor>... [--config <config as JSON>] [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]       (session_start.ts)
  *   npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]      (session_continue.ts)
  *   npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]               (session_view.ts)
  *   npm run tomaton:record -- <room id> [--artifacts <dir>]                                      (session_record.ts)
+ *
+ * An actor is `person`, or the number of an agent, with that actor's config as
+ * JSON as the next word where it is not the agent's defaults.
  *
  * What is typed is read here, for a session of either type, and what is done
  * for a sync one; an async one's is in `async_session_commands.ts`. Of an async
@@ -48,7 +51,7 @@ import { printAsyncRecord, printAsyncSession, startAsyncAndReport } from './asyn
 import { CommandRefused, headlineOf, SessionFailed, type StartAsked } from './session_words.ts';
 
 const USAGE = [
-	'usage: npm run tomaton:start -- <app folder> <actor>... [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]',
+	'usage: npm run tomaton:start -- <app folder> <actor>... [--config <config as JSON>] [--session-seconds <n>] [--seed <root seeds>] [--artifacts <dir>]',
 	'       npm run tomaton:continue -- <room id> <actor index> <action as JSON> [--artifacts <dir>]',
 	'       npm run tomaton:view -- <room id> <actor index | audience | revealed> [--artifacts <dir>]',
 	'       npm run tomaton:record -- <room id> [--artifacts <dir>]',
@@ -64,6 +67,8 @@ const AUDIENCE_WORD = 'audience';
 /** The word typed for the revealed views of a session that is over. */
 const REVEALED_WORD = 'revealed';
 
+/** What is chosen for the session, of the app. */
+const CONFIG_OPTION = '--config';
 /** How long a session of an async app lasts, in seconds. */
 const SESSION_SECONDS_OPTION = '--session-seconds';
 const SEED_OPTION = '--seed';
@@ -120,6 +125,14 @@ const requireArtifactDirectory = (optionValues: ReadonlyMap<string, string | und
 	return written === undefined || written === '' || written.startsWith('--') ? misused(`${ARTIFACTS_OPTION} needs the name of a directory`) : Effect.succeed(written);
 };
 
+/** The JSON `written`, which is `what`. It is read with `JSON.parse`, whose words say where it goes wrong, which a schema's do not. */
+const readJsonWord = ({ what, written }: { readonly what: string; readonly written: string }): Effect.Effect<unknown, Misused> =>
+	Effect.try({ try: () => JSON.parse(written) as unknown, catch: (error) => new Misused({ reason: `${what} is not JSON: ${messageOf(error)}` }) });
+
+/** The config of the app typed after `--config`, as JSON, or `undefined` when the option was not typed, for the app's defaults. Whether the app takes it is not checked here. */
+const readAppConfig = (optionValues: ReadonlyMap<string, string | undefined>): Effect.Effect<unknown, Misused> =>
+	optionValues.has(CONFIG_OPTION) ? readJsonWord({ what: 'the config of the app', written: optionValues.get(CONFIG_OPTION) ?? '' }) : Effect.succeed(undefined);
+
 /** The actor one word of `tomaton:start` stands for: a person, for `person`, or the agent whose number the word is. Fails on any other word. */
 const readActorWord = (word: string) => {
 	if (word === PERSON_WORD) {
@@ -128,19 +141,36 @@ const readActorWord = (word: string) => {
 	return isAgentNumberWritten(word) ? Effect.succeed<GivenActor>({ type: 'agent', id: word }) : misused(`"${word}" is no actor: an actor is \`${PERSON_WORD}\`, or the number of an agent, from 0`);
 };
 
+/** The actors typed: each a word, and, right after an agent's, that actor's config as JSON, a word that begins with `{`, if one was typed. */
+const readActorWords = Effect.fn(function* (words: ReadonlyArray<string>) {
+	const actors: Array<GivenActor> = [];
+	for (const word of words) {
+		const last = actors.at(-1);
+		if (!word.startsWith('{')) {
+			actors.push(yield* readActorWord(word));
+		} else if (last?.type === 'agent' && last.config === undefined) {
+			actors[actors.length - 1] = { ...last, config: yield* readJsonWord({ what: `the config of actor ${actors.length - 1}`, written: word }) };
+		} else {
+			return yield* misused(`${word} is beside no agent: an agent actor's config is given once, right after the agent's number`);
+		}
+	}
+	return actors;
+});
+
 /** The length typed after `--session-seconds`, or `undefined` when the option was not typed. Whether the app takes it is not checked here. */
 const readSessionSeconds = (optionValues: ReadonlyMap<string, string | undefined>) =>
 	optionValues.has(SESSION_SECONDS_OPTION) ? requireWholeNumber({ what: SESSION_SECONDS_OPTION, written: optionValues.get(SESSION_SECONDS_OPTION), atLeast: 1 }) : Effect.succeed(undefined);
 
 const readStartWords = Effect.fn(function* (words: ReadonlyArray<string>) {
-	const { positionalWords, optionValues } = yield* readTyped({ words, options: [SESSION_SECONDS_OPTION, SEED_OPTION, ARTIFACTS_OPTION] });
+	const { positionalWords, optionValues } = yield* readTyped({ words, options: [CONFIG_OPTION, SESSION_SECONDS_OPTION, SEED_OPTION, ARTIFACTS_OPTION] });
 	const [appDirectory, ...actorWords] = positionalWords;
 	if (appDirectory === undefined || actorWords.length === 0) {
 		return yield* misused(`give the app's folder, then \`${PERSON_WORD}\` or the number of an agent for each actor`);
 	}
-	const actors = yield* Effect.forEach(actorWords, (word) => readActorWord(word));
+	const actors = yield* readActorWords(actorWords);
 	const asked: StartAsked = {
 		appDirectory,
+		config: yield* readAppConfig(optionValues),
 		actors,
 		rootSeeds: yield* readRootSeeds(optionValues),
 		artifactDirectory: yield* requireArtifactDirectory(optionValues),
@@ -163,9 +193,9 @@ interface ContinueAsked {
 /** An action: a JSON object, as the tomaton's action always is, whose fit to the tomaton is the tomaton's to say. */
 const ActionObject = Schema.Record(Schema.String, Schema.Unknown);
 
-/** The action typed after the actor index, read as JSON and then as an object. The JSON is read with `JSON.parse`, whose words say where it goes wrong, which a schema's do not. */
+/** The action typed after the actor index, read as JSON and then as an object. */
 const readActionWord = (written: string) =>
-	Effect.try({ try: () => JSON.parse(written) as unknown, catch: (error) => new Misused({ reason: `the action is not JSON: ${messageOf(error)}` }) }).pipe(
+	readJsonWord({ what: 'the action', written }).pipe(
 		Effect.flatMap((action) => Schema.decodeUnknownEffect(ActionObject)(action).pipe(Effect.mapError(() => new Misused({ reason: 'the action is a JSON object' })))),
 		Effect.map((action): TomatonAction => action),
 	);
@@ -269,13 +299,13 @@ const reportThen = ({ sceneReports, session, names }: { readonly sceneReports: R
 	});
 
 /** Starts a session of a sync app as a new artifact, proceeds it as far as its agents take it, and says where it stands. A length is refused, which it has none of. */
-const startSyncAndReport = Effect.fn(function* ({ appDirectory, actors, rootSeeds, artifactDirectory, sessionSeconds }: StartAsked) {
+const startSyncAndReport = Effect.fn(function* ({ sessionSeconds, ...asked }: StartAsked) {
 	if (sessionSeconds !== undefined) {
 		return yield* new SyncSessionHasNoClock();
 	}
-	const { artifact, session, sceneReports } = yield* startArtifact({ appDirectory, actors, rootSeeds, artifactDirectory });
-	const names = actorNamesOf(actors);
-	yield* Console.log(headlineOf({ names, rootSeeds, artifact }));
+	const { artifact, session, sceneReports } = yield* startArtifact(asked);
+	const names = actorNamesOf(asked.actors);
+	yield* Console.log(headlineOf({ names, rootSeeds: asked.rootSeeds, artifact }));
 	yield* reportThen({ sceneReports, session, names });
 });
 

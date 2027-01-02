@@ -12,8 +12,8 @@ const APP: RoomPageApp = {
 	localeDirectories: { 'en-US': 'en', 'en-GB': 'en', 'ja-JP': 'ja' },
 	defaultLocaleDirectory: 'en',
 	directories: {
-		en: { displayStrings: { app: 'Pick Up', agents: [] }, appStrings: {}, description: '# Pick Up\n\nTake up to three cards.\n' },
-		ja: { displayStrings: { app: 'ピックアップ', agents: [] }, appStrings: {}, description: '' },
+		en: { displayStrings: { app: 'Pick Up', agents: [], config: {}, agentConfigs: [] }, appStrings: {}, description: '# Pick Up\n\nTake up to three cards.\n' },
+		ja: { displayStrings: { app: 'ピックアップ', agents: [], config: {}, agentConfigs: [] }, appStrings: {}, description: '' },
 	},
 };
 

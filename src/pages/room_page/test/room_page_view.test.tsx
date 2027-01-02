@@ -16,10 +16,12 @@ const DATA: SyncRoomPageData = {
 		localeDirectories: { 'en-US': 'en', 'ja-JP': 'ja' },
 		defaultLocaleDirectory: 'en',
 		directories: {
-			en: { displayStrings: { app: 'Pick Up', agents: [] }, appStrings: {}, description: '# Pick Up\n\nTake up to three cards.\n' },
-			ja: { displayStrings: { app: 'ピックアップ', agents: [] }, appStrings: {}, description: '' },
+			en: { displayStrings: { app: 'Pick Up', agents: [], config: {}, agentConfigs: [] }, appStrings: {}, description: '# Pick Up\n\nTake up to three cards.\n' },
+			ja: { displayStrings: { app: 'ピックアップ', agents: [], config: {}, agentConfigs: [] }, appStrings: {}, description: '' },
 		},
 	},
+	config: {},
+	agentActorConfigs: [],
 	frameAddress: 'http://localhost:5182/',
 	picturesAddress: 'http://localhost:5182/metadata/images/',
 	firstShown: 2,
@@ -98,6 +100,14 @@ describe('RoomPage', () => {
 		const none = await pageOf({ data: { ...DATA, app: { ...DATA.app, directories: { en: { ...DATA.app.directories.en!, description: ' \n' } } } } });
 		expect(none).not.toMatch(/class="[^"]*\bdescription/u);
 		expect(none).not.toContain('<dialog');
+	});
+
+	it('offers what was chosen for the session, in the words of the locale shown, in a drawer that is closed, and nothing where nothing was to be chosen', async () => {
+		const en = { ...DATA.app.directories.en!, displayStrings: { app: 'Pick Up', agents: [], config: { handSize: { name: 'Cards in a hand' } }, agentConfigs: [] } };
+		const chosen = await pageOf({ data: { ...DATA, config: { handSize: 7 }, app: { ...DATA.app, directories: { en } } } });
+		expect(chosen).toMatch(/<button [^>]*class="[^"]* config-button"[^>]*aria-expanded="false"/u);
+		expect(chosen).toMatch(/<dialog [^>]*aria-label="Config".*?Cards in a hand.*?7/u);
+		expect(html).not.toContain('config-button');
 	});
 
 	it('keeps its data as JSON, for the tools that drive the page', () => {

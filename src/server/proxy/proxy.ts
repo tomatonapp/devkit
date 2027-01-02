@@ -10,11 +10,10 @@
 import { resolve } from 'node:path';
 import { type TomatonAction, AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { Data, Effect, Schema } from 'effect';
-import { isPlainFileName, listArtifacts, MAX_ROOT_SEED, messageOfFailure, readArtifactStart, requireArtifactInApp, sendArtifactAction, startArtifact } from '../../artifacts/artifacts.ts';
+import { type GivenActor, isPlainFileName, listArtifacts, MAX_ROOT_SEED, messageOfFailure, readArtifactStart, requireArtifactInApp, sendArtifactAction, startArtifact } from '../../artifacts/artifacts.ts';
 import { startAsyncArtifact } from '../../artifacts/async_artifacts.ts';
 import type { AsyncTimeLimits } from '../../async_session_in_database.ts';
 import { readSessionShownTo, type SessionInDatabase, type TimeLimits } from '../../session_in_database.ts';
-import type { NewActor } from '../../shared/api_shapes.ts';
 import { COUNTDOWN_SECONDS } from '../../shared/countdown.ts';
 
 /** The folder of an app's rooms, as the artifacts take it: the artifact directory it is in, and its own name, the app id. A room opened here is kept there, and only its rooms are listed and opened. */
@@ -31,9 +30,10 @@ export const roomsFolderOf = ({ artifactDirectory, appId }: { readonly artifactD
 	return { artifactDirectory: resolve(artifactDirectory), appId };
 };
 
-/** A new room as a page asks for it: an actor for each place, and the root seeds every seed of the session is cut from, or none for root seeds drawn at random. */
+/** A new room as a page asks for it: an actor for each place, an agent's with the actor's config, the config of the app, each config as JSON that the app is yet to take, or left out for the defaults, and the root seeds every seed of the session is cut from, or none for root seeds drawn at random. */
 export type NewRoom = {
-	readonly actors: ReadonlyArray<NewActor>;
+	readonly actors: ReadonlyArray<GivenActor>;
+	readonly config?: unknown;
 	readonly rootSeeds: ReadonlyArray<number> | undefined;
 };
 
@@ -56,8 +56,11 @@ const NewRoomActors = Schema.Struct({ actors: Schema.Array(Schema.Unknown).check
 /** A new room's root seeds as a page sends them, if it does: each a whole number from 0 to 2^32 - 1. How many a session takes is the session's to say, when the room is opened. */
 const NewRoomRootSeeds = Schema.Struct({ rootSeeds: Schema.optionalKey(Schema.Array(wholeNumberBetween({ from: 0, to: MAX_ROOT_SEED }))) });
 
-/** One actor of a new room as a page sends it: a person, or an agent by its id. */
-const WrittenActor = Schema.Union([Schema.Struct({ type: Schema.Literal('person') }), Schema.Struct({ type: Schema.Literal('agent'), id: Schema.String })]);
+/** The config a page sends for the app or for an agent actor, if it does, whatever it is: whether it fits is the app's to say, when the room is opened. */
+const ConfigSent = Schema.Struct({ config: Schema.optionalKey(Schema.Unknown) });
+
+/** One actor of a new room as a page sends it: a person, or an agent by its id, with the actor's config. */
+const WrittenActor = Schema.Union([Schema.Struct({ type: Schema.Literal('person') }), Schema.Struct({ type: Schema.Literal('agent'), id: Schema.String, ...ConfigSent.fields })]);
 
 /** One actor of a new room as a page sent it, read: a person, or one of `agentIds`; nothing else it sent is kept. */
 const readNewActor = Effect.fnUntraced(function* ({ written, agentIds, place }: { readonly written: unknown; readonly agentIds: ReadonlyArray<string>; readonly place: number }) {
@@ -66,10 +69,11 @@ const readNewActor = Effect.fnUntraced(function* ({ written, agentIds, place }: 
 	if (actor.type === 'agent' && !agentIds.includes(actor.id)) {
 		return yield* new InvalidRequest({ message });
 	}
-	return actor.type === 'person' ? ({ type: 'person' } satisfies NewActor) : ({ type: 'agent', id: actor.id } satisfies NewActor);
+	const read: GivenActor = actor;
+	return read;
 });
 
-/** A new room as a page sent it, read: an actor for each place, and root seeds if they were sent. */
+/** A new room as a page sent it, read: an actor for each place, and the config of the app and root seeds if they were sent. */
 export const readNewRoom = Effect.fnUntraced(function* ({ body, agentIds }: { readonly body: unknown; readonly agentIds: ReadonlyArray<string> }) {
 	const { actors } = yield* readAs({ schema: NewRoomActors, value: body, message: 'a room needs an actor for each place' });
 	const { rootSeeds } = yield* readAs({
@@ -78,7 +82,8 @@ export const readNewRoom = Effect.fnUntraced(function* ({ body, agentIds }: { re
 		message: `the root seeds are whole numbers from 0 to ${MAX_ROOT_SEED}, four for each seed of the session, or none to draw them at random`,
 	});
 	const read = yield* Effect.forEach(actors, (written, place) => readNewActor({ written, agentIds, place }));
-	return { actors: read, rootSeeds } satisfies NewRoom;
+	const { config } = yield* readAs({ schema: ConfigSent, value: body, message: 'a room needs an actor for each place' });
+	return { actors: read, config, rootSeeds } satisfies NewRoom;
 });
 
 /** What a page asks of the clock of a new async room: how long its session lasts and how long it is counted down to, in seconds, either left out for the devkit to say. */
@@ -164,7 +169,7 @@ export const openRoom = ({
 	readonly newRoom: NewRoom;
 	readonly roomId?: string | undefined;
 	readonly timeLimits?: TimeLimits | undefined;
-}) => startArtifact({ appDirectory, actors: newRoom.actors, rootSeeds: newRoom.rootSeeds, artifactDirectory: rooms.artifactDirectory, appId: rooms.appId, roomId, timeLimits });
+}) => startArtifact({ appDirectory, ...newRoom, artifactDirectory: rooms.artifactDirectory, appId: rooms.appId, roomId, timeLimits });
 
 /** Opens a room of the async app in `appDirectory`, as `openRoom` does a sync app's, for the length and with the countdown `clock` asks for, or the app's longest and 5 seconds. No tick of its session is performed. */
 export const openAsyncRoom = ({
@@ -184,8 +189,7 @@ export const openAsyncRoom = ({
 }) =>
 	startAsyncArtifact({
 		appDirectory,
-		actors: newRoom.actors,
-		rootSeeds: newRoom.rootSeeds,
+		...newRoom,
 		artifactDirectory: rooms.artifactDirectory,
 		appId: rooms.appId,
 		roomId,

@@ -1,6 +1,6 @@
 /** The proxy's addresses, as the responses they give, with no server: a request for a room's socket read as taken or refused, the view, the seconds of an async session, an action, and a room opened; and each held to the time limits of the open sessions. */
-import { readdirSync } from 'node:fs';
-import { take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
+import { existsSync, readdirSync } from 'node:fs';
+import { allAtOnce, take, type TestApp, wholeAppOf } from '@tomatonapp/tomaton-app/test';
 import { AUDIENCE, REVEALED } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -141,6 +141,20 @@ describe('newRoomResponseOf', () => {
 		const { roomId: opened } = JSON.parse(response.body) as { readonly roomId: string };
 		expect([response.status, typeof opened]).toEqual([201, 'string']);
 		expect(responseNow(viewResponseOf({ served: proxyServed, roomId: opened, query: new URLSearchParams({ actor: '0' }) })).status).toBe(200);
+	});
+
+	it('opens a room with the config sent for the app and for each agent actor, and refuses one that does not fit with 400 and why, keeping no room', async () => {
+		const chosenApp = writeWholeApp({ name: 'api-config', files: wholeAppOf(allAtOnce()) });
+		const chosenRooms = roomsFolderOf({ artifactDirectory: chosenApp.artifactDirectory, appId: APP_ID });
+		const servedChosen = { ...proxyServed, appDirectory: chosenApp.appDirectory, rooms: chosenRooms, agentIds: Effect.succeed(['0']) };
+		const config = { sceneCount: 1, startingScore: 'own-index', isAnyNumberAdded: false };
+		const actors = [1, 2].map((greatestNumber) => ({ type: 'agent', id: '0', config: { greatestNumber } }));
+		const refused = await responseLater(newRoomResponseOf({ served: servedChosen, body: { actors, config: { ...config, sceneCount: 'one' } } }));
+		expect([refused.status, JSON.parse(refused.body).message, existsSync(chosenApp.roomsDirectory)]).toEqual([400, expect.stringMatching(/^refused: the config of the app does not fit: sceneCount: /u), false]);
+		const opened = await responseLater(newRoomResponseOf({ served: servedChosen, body: { actors, config } }));
+		const { start } = responseNow(findRoom({ rooms: chosenRooms, roomId: JSON.parse(opened.body).roomId }).pipe(Effect.orDie));
+		chosenApp.remove();
+		expect([opened.status, start.config, start.actors]).toEqual([201, config, actors]);
 	});
 
 	it('is 400 with why for more actors than the app takes, and keeps no room', async () => {

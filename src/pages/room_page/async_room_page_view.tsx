@@ -29,6 +29,7 @@ import type { AsyncRoomPageData } from '../../shared/room_page_data.ts';
 import { asyncStandingInWords } from '../../shared/standing.ts';
 import { requestRoomSeconds } from '../page_data_request.ts';
 import { AsyncPlaybackControls } from './async_playback_controls.tsx';
+import { ConfigButton } from './config_drawer.tsx';
 import { DescriptionButton, DescriptionDrawer, descriptionOf } from './description/description_drawer.tsx';
 import { RoomBar } from './room_bar.tsx';
 import { type RoomPageLocale, roomWordsOf, useRoomPageLocale } from './room_locale.ts';
@@ -47,7 +48,7 @@ export const Countdown = ({ seconds }: { readonly seconds: number | undefined })
 		</div>
 	);
 
-/** Under the frame: sound on or off, the choice of locale, and the description of the locale shown, with its button. */
+/** Under the frame: sound on or off, the choice of locale, what was chosen for the session, and the description of the locale shown, with its button. */
 const AsyncRoomControls = memo(
 	({
 		data,
@@ -70,6 +71,7 @@ const AsyncRoomControls = memo(
 				<div className="controls" role="group" aria-label="The room">
 					<SoundSwitch isSoundOn={isSoundOn} onSoundSwitch={onSoundSwitch} />
 					<LocaleChoice locale={locale} onLocale={onLocale} />
+					<ConfigButton data={data} locale={locale} />
 					{hasDescription ? <DescriptionButton isOpen={isDescriptionOpen} onOpenChange={setDescriptionOpen} /> : null}
 				</div>
 				{hasDescription ? <DescriptionDrawer description={description} picturesAddress={data.picturesAddress} isOpen={isDescriptionOpen} onOpenChange={setDescriptionOpen} /> : null}

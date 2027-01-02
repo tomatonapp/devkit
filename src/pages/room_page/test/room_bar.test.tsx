@@ -12,6 +12,8 @@ const DATA: SyncRoomPageData = {
 	personIndices: [0, 2],
 	actors: [],
 	app: { localeDirectories: { 'en-US': 'en' }, defaultLocaleDirectory: 'en', directories: {} },
+	config: {},
+	agentActorConfigs: [],
 	frameAddress: 'http://localhost:5182/',
 	picturesAddress: 'http://localhost:5182/metadata/images/',
 	firstShown: 2,

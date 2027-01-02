@@ -6,7 +6,7 @@ The proxy opens a room, reads a view and sends an action over the artifacts of t
 
 | Address | Does | Responses |
 |---|---|---|
-| `POST /api/rooms` | opens a room | 201 with its room id, and `message` when its session failed at once; 400 with `message` when the app has a mistake or does not take those actors |
+| `POST /api/rooms` | opens a room | 201 with its room id, and `message` when its session failed at once; 400 with `message` when the app has a mistake or does not take those actors or a config |
 | `GET /api/rooms/<room id>/view?actor=<n>` | a `LiveSession` with every view so far, for the tools that drive the room page in a browser; -2 for the revealed views | 400 for -2 while the session goes on, or when a sync one has none |
 | the same, of an async room | the session's time and length, that viewer's view now, and the result or the failure once it is over | the same |
 | `GET /api/rooms/<room id>/seconds?actor=<n>&from=<second>` | what that viewer was shown in each second of an async session that is over, from second `from`, or 0 when left out: at most 10 seconds at once (`MOST_SECONDS_A_REQUEST`), and none past the end | 404 for no such room; 409 while the session goes on; 400 for a sync room, for an index the session has not, and for a `from` that is no whole number from 0 |
@@ -14,7 +14,9 @@ The proxy opens a room, reads a view and sends an action over the artifacts of t
 | `GET /api/rooms/<room id>/socket?actor=<n>` | a room's socket, for a person's index, an agent's once the session is over, -1, or -2 for the revealed views | 403 for another `Origin`; 404 for no such room; 400 for any other index, for an agent's while the session goes on, and for -2 while it goes on or when a sync one has none; 426 for a request that asks for no WebSocket |
 | the same, of an async room | a socket for any actor's index, an agent's at any time, -1, or -2 for the revealed view, which carries the person's actions too | the same, but for an agent's index |
 
-`POST /api/rooms` takes `{ actors, rootSeeds? }`, and for an async app also:
+`POST /api/rooms` takes `{ actors, config?, rootSeeds? }`. An actor is `{ type: 'person' }` or `{ type: 'agent', id, config? }`. `config` is what is chosen for the session, and an agent's `config` what is chosen for that actor: an object with a value for each field, or the defaults when it is left out. One that does not fit is refused with 400, and `message` names each field and why.
+
+For an async app it takes also:
 
 | Field | Refused with 400 unless it is | Left out |
 |---|---|---|

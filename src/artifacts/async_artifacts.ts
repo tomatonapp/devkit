@@ -4,7 +4,6 @@
  * and keeping which of its agents are frozen, which `room.sqlite` does not
  * say.
  */
-import { resolve } from 'node:path';
 import { SECOND_MILLISECONDS } from '@tomatonapp/session-service';
 import { Effect } from 'effect';
 import { type AsyncTimeLimits, openAsyncSessionInDatabase, resumeAsyncSessionInDatabase } from '../async_session_in_database.ts';
@@ -23,7 +22,7 @@ const requireAsyncManifest = Effect.fn(function* (appDirectory: string) {
  * app's manifest takes when none is given, and performs no tick of it.
  * `countdownSeconds` is kept, for whoever runs the clock. Gives the artifact,
  * what its `artifact.json` says, and its session, held to `timeLimits` when
- * they are given. Nothing is kept when the app or the length is refused, or
+ * they are given. Nothing is kept when the app, a config or the length is refused, or
  * the session cannot be started, or not in time.
  */
 export const startAsyncArtifact = Effect.fn('startAsyncArtifact')(function* ({
@@ -39,8 +38,8 @@ export const startAsyncArtifact = Effect.fn('startAsyncArtifact')(function* ({
 	const manifest = yield* requireAsyncManifest(toStart.appDirectory);
 	const sessionSeconds = givenSessionSeconds ?? manifest.sessionSeconds.max;
 	yield* checkSessionSeconds({ sessionSeconds, manifest });
-	const { artifact, sessionFiles, seeds } = yield* prepareArtifact(toStart);
-	const start: AsyncArtifactStart = { type: 'async', appDirectory: resolve(toStart.appDirectory), actors: toStart.actors, sessionSeconds, countdownSeconds, frozenAgents: [] };
+	const { artifact, start: startOfEveryType, sessionFiles, seeds } = yield* prepareArtifact(toStart);
+	const start: AsyncArtifactStart = { type: 'async', ...startOfEveryType, sessionSeconds, countdownSeconds, frozenAgents: [] };
 	const { session } = yield* writeStartedArtifact({
 		artifact,
 		start,

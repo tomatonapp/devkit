@@ -3,12 +3,13 @@
  * `schema/`, read from the app's folder. Whoever keeps the session validates
  * nothing, so the app's rules are validated here, each time they are read. The
  * rest of the app is not looked at, so an app whose words or frontend are not
- * made yet can be run.
+ * made yet can be run. What was chosen for the session is validated here too,
+ * against the same files.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SessionApp } from '@tomatonapp/session-service';
-import { agentFilesOf, type AppFiles, INIT_FILE, INITIAL_CONTEXT_FILE, MAIN_FILE, type Manifest, MANIFEST_FILE, readManifest, validateAppSchema } from '@tomatonapp/tomaton-app';
+import { agentFilesOf, type AppFiles, type Config, configFieldsOf, DEFAULT_CONFIG_FILE, INIT_FILE, INITIAL_CONTEXT_FILE, MAIN_FILE, type Manifest, MANIFEST_FILE, readManifest, validateAppSchema, validateConfig } from '@tomatonapp/tomaton-app';
 import { readFolderOfApp, UnreadableDirectory } from '@tomatonapp/tomaton-app/directory';
 import { Data, Effect } from 'effect';
 import type { AgentOfActor } from '../session_in_database.ts';
@@ -28,12 +29,22 @@ export class SyncSessionHasNoClock extends Data.TaggedError('SyncSessionHasNoClo
 /** The app has no agent of the id: its agents are numbered from 0, and an agent's id is its number. */
 export class NoSuchAgent extends Data.TaggedError('NoSuchAgent')<{ readonly id: string; readonly agentCount: number }> {}
 
+/** What was chosen does not fit its `Config`: the app's, or that of the agent of `actorIndex` when it has one. `mistakes` name each field, and nothing where the whole is wrong. */
+export class ConfigRefused extends Data.TaggedError('ConfigRefused')<{ readonly actorIndex?: number; readonly mistakes: ReadonlyArray<{ readonly path: string; readonly message: string }> }> {}
+
 /** The manifest of an async app. */
 export type AsyncManifest = Extract<Manifest, { readonly type: 'async' }>;
 
-/** What a session is opened with: the app, and the agent of each actor in actor order, `undefined` for a person. */
+/** An actor's agent as it is asked for: its id, and the actor's config as JSON, its agent's defaults where it is left out. */
+export interface AskedAgent {
+	readonly id: string;
+	readonly config?: unknown;
+}
+
+/** What a session is opened with: the app, its config, and the agent of each actor in actor order, `undefined` for a person, with that actor's config. */
 export interface SessionFiles {
 	readonly app: SessionApp;
+	readonly config: Config;
 	readonly agents: ReadonlyArray<AgentOfActor | undefined>;
 }
 
@@ -79,28 +90,55 @@ export const checkSessionSeconds = ({ sessionSeconds, manifest: { sessionSeconds
 		? Effect.void
 		: Effect.fail(new SessionSecondsRefused({ sessionSeconds, shortest: allowed.min, longest: allowed.max }));
 
-/** The agent of the app whose number `id` is. Fails when the app has no such agent. */
-const requireAgent = ({ files, id, manifest: { agentCount } }: { readonly files: AppFiles; readonly id: string; readonly manifest: Manifest }): Effect.Effect<AgentOfActor, NoSuchAgent> => {
+/** The config `chosen`, or the defaults in `defaultConfigFile` where nothing was (`undefined`), validated against the `Config` of `init`, the JSON of the `init.json` beside them. */
+const readConfig = ({ files, init, defaultConfigFile, chosen }: { readonly files: AppFiles; readonly init: unknown; readonly defaultConfigFile: string; readonly chosen: unknown }) =>
+	validateConfig({ fields: configFieldsOf(init), config: chosen === undefined ? jsonOf({ files, file: defaultConfigFile }) : chosen });
+
+/** The agent of the app that `asked`, the agent of the actor at `actorIndex`, names by its number, with that actor's config. Fails when the app has no such agent, and when the config is not one of the agent's. */
+const requireAgent = Effect.fn(function* ({
+	files,
+	asked: { id, config: chosen },
+	actorIndex,
+	manifest: { agentCount },
+}: {
+	readonly files: AppFiles;
+	readonly asked: AskedAgent;
+	readonly actorIndex: number;
+	readonly manifest: Manifest;
+}): Effect.fn.Return<AgentOfActor, NoSuchAgent | ConfigRefused> {
 	if (!isAgentNumberWritten(id) || Number(id) >= agentCount) {
-		return Effect.fail(new NoSuchAgent({ id, agentCount }));
+		return yield* new NoSuchAgent({ id, agentCount });
 	}
-	const { agent, initialContext } = agentFilesOf(Number(id));
-	return Effect.succeed({ agent: jsonOf({ files, file: agent }), initialContext: jsonOf({ files, file: initialContext }) });
-};
+	const file = agentFilesOf(Number(id));
+	const init = jsonOf({ files, file: file.init });
+	const config = yield* readConfig({ files, init, defaultConfigFile: file.defaultConfig, chosen }).pipe(Effect.mapError(({ mistakes }) => new ConfigRefused({ actorIndex, mistakes })));
+	return { agent: jsonOf({ files, file: file.agent }), init, initialContext: jsonOf({ files, file: file.initialContext }), config };
+});
 
 /**
  * What a session of the app in `appDirectory` is opened with, among actors
- * whose agents are `agentIds`, in actor order, `undefined` for a person. Fails
- * when the app's rules are not valid (`InvalidApp`), and when it does not take
- * so many actors or has no such agent.
+ * whose agents are `agents`, in actor order, `undefined` for a person, with
+ * `config`, what was chosen for the app, as JSON: the app's defaults where it is
+ * `undefined`. Fails when the app's rules are not valid (`InvalidApp`), and when
+ * it does not take so many actors, has no such agent, or a config is not one it
+ * takes (`ConfigRefused`).
  */
-export const readSessionFiles = Effect.fn('readSessionFiles')(function* ({ appDirectory, agentIds }: { readonly appDirectory: string; readonly agentIds: ReadonlyArray<string | undefined> }) {
+export const readSessionFiles = Effect.fn('readSessionFiles')(function* ({
+	appDirectory,
+	config: chosen,
+	agents: askedAgents,
+}: {
+	readonly appDirectory: string;
+	readonly config?: unknown;
+	readonly agents: ReadonlyArray<AskedAgent | undefined>;
+}) {
 	const files = yield* readRulesFiles(appDirectory);
 	yield* validateAppSchema(files);
 	const manifest = yield* readManifest(files);
-	yield* checkActorCount({ actorCount: agentIds.length, manifest });
-	const agents = yield* Effect.forEach(agentIds, (id) => (id === undefined ? Effect.succeed(undefined) : requireAgent({ files, id, manifest })));
+	yield* checkActorCount({ actorCount: askedAgents.length, manifest });
 	const app: SessionApp = { main: jsonOf({ files, file: MAIN_FILE }), init: jsonOf({ files, file: INIT_FILE }), initialContext: jsonOf({ files, file: INITIAL_CONTEXT_FILE }) };
-	const read: SessionFiles = { app, agents };
+	const config = yield* readConfig({ files, init: app.init, defaultConfigFile: DEFAULT_CONFIG_FILE, chosen }).pipe(Effect.mapError(({ mistakes }) => new ConfigRefused({ mistakes })));
+	const agents = yield* Effect.forEach(askedAgents, (asked, actorIndex) => (asked === undefined ? Effect.succeed(undefined) : requireAgent({ files, asked, actorIndex, manifest })));
+	const read: SessionFiles = { app, config, agents };
 	return read;
 });
